@@ -66,7 +66,7 @@ class _LocationFieldsState extends State<_LocationFields> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Text('Office location (check-in geofence)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
       const SizedBox(height: 4),
-      const Text('Employees can only check in / out within the radius. Leave empty for no geofence.',
+      Text('Employees can only check in / out within the radius. Leave empty for no geofence.',
           style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
       const SizedBox(height: 12),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -242,13 +242,13 @@ class BranchesScreen extends StatelessWidget {
                     width: 44,
                     height: 44,
                     decoration: BoxDecoration(color: AppColors.navy.withValues(alpha:0.08), borderRadius: BorderRadius.circular(12)),
-                    child: const Icon(Icons.apartment, color: AppColors.navy),
+                    child: Icon(Icons.apartment, color: AppColors.navy),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(b.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                      Text(b.city, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12.5)),
+                      Text(b.city, style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5)),
                     ]),
                   ),
                   StatusBadge(label: '${app.employeeCountAt(b.name)} staff', color: AppColors.info),

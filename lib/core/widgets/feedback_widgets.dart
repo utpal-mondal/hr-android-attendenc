@@ -29,7 +29,7 @@ class EmptyState extends StatelessWidget {
             Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             if (message != null) ...[
               const SizedBox(height: 6),
-              Text(message!, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textSecondary, fontSize: 13.5)),
+              Text(message!, textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5)),
             ],
             if (actionLabel != null) ...[
               const SizedBox(height: 16),
@@ -59,12 +59,12 @@ class ErrorState extends StatelessWidget {
               width: 72,
               height: 72,
               decoration: BoxDecoration(color: AppColors.danger.withValues(alpha:0.10), shape: BoxShape.circle),
-              child: const Icon(Icons.cloud_off_outlined, size: 34, color: AppColors.danger),
+              child: Icon(Icons.cloud_off_outlined, size: 34, color: AppColors.danger),
             ),
             const SizedBox(height: 16),
             const Text('Unable to load', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
-            Text(message, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textSecondary, fontSize: 13.5)),
+            Text(message, textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5)),
             if (onRetry != null) ...[
               const SizedBox(height: 16),
               AppButton(label: 'Retry', icon: Icons.refresh, onPressed: onRetry, compact: true),
@@ -110,15 +110,15 @@ class _LoadingShimmerState extends State<LoadingShimmer> with SingleTickerProvid
   Widget _box({double? width, double height = 14, double radius = 8}) => Container(
         width: width,
         height: height,
-        decoration: BoxDecoration(color: const Color(0xFFE4E7EC), borderRadius: BorderRadius.circular(radius)),
+        decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(radius)),
       );
 
   Widget _row() => Container(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+        decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(14)),
         child: Row(
           children: [
-            Container(width: 44, height: 44, decoration: const BoxDecoration(color: Color(0xFFE4E7EC), shape: BoxShape.circle)),
+            Container(width: 44, height: 44, decoration: BoxDecoration(color: AppColors.border, shape: BoxShape.circle)),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -141,18 +141,18 @@ class _LoadingShimmerState extends State<LoadingShimmer> with SingleTickerProvid
       skeleton = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(height: 170, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16))),
+          Container(height: 170, decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(16))),
           const SizedBox(height: 16),
           Row(children: [
             for (var i = 0; i < 2; i++) ...[
-              Expanded(child: Container(height: 82, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)))),
+              Expanded(child: Container(height: 82, decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(14)))),
               if (i == 0) const SizedBox(width: 12),
             ]
           ]),
           const SizedBox(height: 12),
           Row(children: [
             for (var i = 0; i < 2; i++) ...[
-              Expanded(child: Container(height: 82, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)))),
+              Expanded(child: Container(height: 82, decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(14)))),
               if (i == 0) const SizedBox(width: 12),
             ]
           ]),
@@ -171,7 +171,7 @@ class _LoadingShimmerState extends State<LoadingShimmer> with SingleTickerProvid
         return ShaderMask(
           blendMode: BlendMode.srcATop,
           shaderCallback: (bounds) => LinearGradient(
-            colors: const [Color(0xFFE9ECF0), Color(0xFFF8F9FB), Color(0xFFE9ECF0)],
+            colors: [AppColors.border, AppColors.surfaceMuted, AppColors.border],
             stops: const [0.1, 0.3, 0.5],
             begin: const Alignment(-1.0, -0.3),
             end: const Alignment(1.0, 0.3),

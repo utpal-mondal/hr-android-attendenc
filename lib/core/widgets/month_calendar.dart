@@ -62,7 +62,7 @@ class MonthCalendar extends StatelessWidget {
               Expanded(
                   child: Center(
                       child: Text(l,
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
                               color: AppColors.textSecondary)))),

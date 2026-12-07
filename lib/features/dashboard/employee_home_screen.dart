@@ -1,6 +1,7 @@
 import 'package:office_management/core/common.dart';
 
 import '../attendance/work_status_panel.dart';
+import '../leave/allowance_widgets.dart';
 
 class EmployeeHomeScreen extends StatelessWidget {
   const EmployeeHomeScreen({super.key});
@@ -26,7 +27,8 @@ class EmployeeHomeScreen extends StatelessWidget {
         final month = app.myAttendance.where((a) => a.date.year == now.year && a.date.month == now.month && !a.date.isAfter(dateOnly(now)));
         final s = AttendanceSummary.of(month);
         final balances = app.balancesFor(app.me.id);
-        final leaveLeft = balances.fold<double>(0, (a, b) => a + b.remaining);
+        final leaveLeft = balances.where((b) => b.limited).fold<double>(0, (a, b) => a + b.remaining);
+        final wfhLeft = app.wfhBalanceFor(app.me.id)?.remaining;
         final shift = app.shiftOf(app.me);
         // QR scan and payslips only exist in the demo build (no API yet).
         final demo = !context.read<AuthController>().isApiMode;
@@ -46,15 +48,17 @@ class EmployeeHomeScreen extends StatelessWidget {
               StatCard(label: 'Days present', value: '${s.present + s.late}', icon: Icons.check_circle_outline, color: AppColors.success),
               StatCard(label: 'Late arrivals', value: '${s.late}', icon: Icons.watch_later_outlined, color: AppColors.warning),
               StatCard(label: 'WFH days', value: '${s.wfh}', icon: Icons.home_work_outlined, color: AppColors.info),
-              StatCard(label: 'Leave balance', value: leaveLeft.toStringAsFixed(leaveLeft % 1 == 0 ? 0 : 1), icon: Icons.beach_access_outlined, color: AppColors.purple, onTap: () => context.go('/employee/leave')),
+              StatCard(label: 'Leave left', value: leaveLeft.toStringAsFixed(leaveLeft % 1 == 0 ? 0 : 1), icon: Icons.beach_access_outlined, color: AppColors.purple, onTap: () => context.go('/employee/leave')),
+              if (wfhLeft != null)
+                StatCard(label: 'WFH days left', value: wfhLeft.toStringAsFixed(wfhLeft % 1 == 0 ? 0 : 1), icon: Icons.home_outlined, color: AppColors.teal, onTap: () => context.go('/employee/wfh')),
             ]),
             const Gap(20),
             const SectionHeader(title: 'Quick actions'),
             ResponsiveGrid(minTileWidth: 120, spacing: 10, children: [
-              _Quick(Icons.event_available_outlined, 'Apply leave', AppColors.purple, () => context.push('/employee/leave/apply')),
-              _Quick(Icons.home_work_outlined, 'Request WFH', AppColors.info, () => context.push('/employee/wfh/apply')),
+              _Quick(Icons.event_available_outlined, 'Apply leave', AppColors.purple, () => openApplyLeave(context)),
+              _Quick(Icons.home_work_outlined, 'Request WFH', AppColors.info, () => openApplyWfh(context)),
               _Quick(Icons.edit_calendar_outlined, 'Regularize', AppColors.warning, () => context.push('/employee/attendance/regularization')),
-              if (demo) _Quick(Icons.qr_code_scanner, 'QR scan', AppColors.teal, () => context.push('/employee/attendance/qr')),
+              if (demo && FeatureFlags.qrAttendance) _Quick(Icons.qr_code_scanner, 'QR scan', AppColors.teal, () => context.push('/employee/attendance/qr')),
               if (demo) _Quick(Icons.payments_outlined, 'Payslips', AppColors.success, () => context.go('/employee/payslips')),
               _Quick(Icons.folder_outlined, 'Documents', AppColors.teal, () => context.go('/employee/documents')),
               _Quick(Icons.support_agent, 'Helpdesk', AppColors.orange, () => context.go('/employee/helpdesk')),
@@ -71,19 +75,19 @@ class EmployeeHomeScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(children: [
-                    const Icon(Icons.schedule, color: AppColors.teal, size: 20),
+                    Icon(Icons.schedule, color: AppColors.teal, size: 20),
                     const SizedBox(width: 10),
                     Expanded(child: Text('${shift.name} shift  -  ${Fmt.hm(shift.startHour, shift.startMinute)} to ${Fmt.hm(shift.endHour, shift.endMinute)}', style: const TextStyle(fontWeight: FontWeight.w600))),
                   ]),
                   const Gap(8),
                   Row(children: [
-                    const Icon(Icons.location_on_outlined, color: AppColors.teal, size: 20),
+                    Icon(Icons.location_on_outlined, color: AppColors.teal, size: 20),
                     const SizedBox(width: 10),
                     Expanded(child: Text(app.me.branch)),
                   ]),
                   const Divider(height: 28),
                   if (meetings.isEmpty)
-                    const Text('No upcoming meetings.', style: TextStyle(color: AppColors.textSecondary))
+                    Text('No upcoming meetings.', style: TextStyle(color: AppColors.textSecondary))
                   else
                     for (final m in meetings)
                       Padding(
@@ -92,11 +96,11 @@ class EmployeeHomeScreen extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                             decoration: BoxDecoration(color: AppColors.info.withValues(alpha:0.10), borderRadius: BorderRadius.circular(8)),
-                            child: Text(Fmt.time(m.start), style: const TextStyle(color: AppColors.info, fontWeight: FontWeight.w700, fontSize: 12)),
+                            child: Text(Fmt.time(m.start), style: TextStyle(color: AppColors.info, fontWeight: FontWeight.w700, fontSize: 12)),
                           ),
                           const SizedBox(width: 10),
                           Expanded(child: Text(m.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
-                          Text(sameDay(m.start, now) ? 'Today' : Fmt.dateShort(m.start), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                          Text(sameDay(m.start, now) ? 'Today' : Fmt.dateShort(m.start), style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                         ]),
                       ),
                   AppButton(label: 'All meetings', type: AppButtonType.text, compact: true, onPressed: () => context.go('/employee/meetings')),
@@ -109,7 +113,7 @@ class EmployeeHomeScreen extends StatelessWidget {
                 color: AppColors.warning.withValues(alpha:0.06),
                 borderColor: AppColors.warning.withValues(alpha:0.25),
                 child: Row(children: [
-                  const Icon(Icons.hourglass_top_rounded, color: AppColors.warning),
+                  Icon(Icons.hourglass_top_rounded, color: AppColors.warning),
                   const SizedBox(width: 12),
                   Expanded(child: Text('$pending request(s) awaiting manager approval', style: const TextStyle(fontWeight: FontWeight.w600))),
                 ]),

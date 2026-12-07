@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -21,13 +23,17 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _requestsTimer?.cancel();
     _writeErrors.close();
     super.dispose();
   }
 
+  int _writesInFlight = 0;
+
   /// Runs a repository write. On failure runs [undo] (to roll back the
   /// optimistic local change), reports the error and returns false.
   Future<bool> _persist(Future<void> Function() write, {void Function()? undo}) async {
+    _writesInFlight++;
     try {
       await write();
       return true;
@@ -37,7 +43,66 @@ class AppController extends ChangeNotifier {
       if (!_writeErrors.isClosed) _writeErrors.add(msg);
       notifyListeners();
       return false;
+    } finally {
+      _writesInFlight--;
     }
+  }
+
+  // ------------------------------------------------- live approval queues
+
+  Timer? _requestsTimer;
+  bool _requestsLoading = false;
+
+  /// How often managers / HR re-check for new requests while the app is open.
+  static const requestsPollEvery = Duration(seconds: 30);
+
+  /// Reloads just the leave / WFH / correction requests so a request someone
+  /// sent a moment ago shows in "Awaiting approval", the Pending approvals
+  /// card and the Approval Center without a manual refresh. Skipped while
+  /// the app is in the background, during a full load, or while an
+  /// approve / reject is being saved (so it can't undo it on screen).
+  Future<void> refreshRequests() async {
+    final role = _role;
+    if (role == null || role == UserRole.employee || !loaded || _loading != null || _writesInFlight > 0 || _requestsLoading) return;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
+    _requestsLoading = true;
+    final gen = _generation;
+    try {
+      final r = await _repo.loadRequests();
+      if (r == null || gen != _generation || _loading != null || _writesInFlight > 0) return;
+      leaves = r.leaves;
+      wfhRequests = r.wfh;
+      regularizations = r.regularizations;
+      notifyListeners();
+    } finally {
+      _requestsLoading = false;
+    }
+  }
+
+  bool _holidaysLoading = false;
+
+  /// Fetches the holiday list again (called when a holiday screen opens), so
+  /// holidays added on the admin website show without a full reload.
+  Future<void> refreshHolidays() async {
+    if (_role == null || !loaded || _holidaysLoading) return;
+    _holidaysLoading = true;
+    final gen = _generation;
+    try {
+      final list = await _repo.loadHolidays();
+      if (list == null || gen != _generation) return;
+      holidays = list..sort((a, b) => a.date.compareTo(b.date));
+      notifyListeners();
+    } finally {
+      _holidaysLoading = false;
+    }
+  }
+
+  void _startRequestsPolling(UserRole role) {
+    _requestsTimer?.cancel();
+    _requestsTimer = role == UserRole.employee || _repo is MockAppRepository
+        ? null
+        : Timer.periodic(requestsPollEvery, (_) => unawaited(refreshRequests()));
   }
 
   bool loading = false;
@@ -70,6 +135,56 @@ class AppController extends ChangeNotifier {
   int _seq = 500;
   String _newId(String prefix) => '$prefix${++_seq}';
 
+  // ------------------------------------------------------------ lookup index
+  //
+  // Screens call [employeeById], [statusOn], [recordOn], ... once per row and
+  // per day (attendance board, dashboards' 7-day charts, reports), so linear
+  // scans made those builds O(employees x days x records). These indexes make
+  // each lookup O(1). They are rebuilt lazily: dropped on every
+  // [notifyListeners] and whenever the list instance or its length changes.
+
+  Map<String, Employee>? _empIndex;
+  List<Employee>? _empIndexList;
+  int _empIndexLen = -1;
+
+  Map<String, Attendance>? _attIndex;
+  List<Attendance>? _attIndexList;
+  int _attIndexLen = -1;
+
+  List<ApprovalItem>? _approvalsCache;
+
+  @override
+  void notifyListeners() {
+    _empIndex = null;
+    _attIndex = null;
+    _approvalsCache = null;
+    _defaultShiftCache = null;
+    super.notifyListeners();
+  }
+
+  Map<String, Employee> get _employeesById {
+    final cached = _empIndex;
+    if (cached != null && identical(_empIndexList, employees) && _empIndexLen == employees.length) return cached;
+    _empIndexList = employees;
+    _empIndexLen = employees.length;
+    return _empIndex = {for (final e in employees) e.id: e};
+  }
+
+  static String _dayKey(String empId, DateTime d) => '$empId|${d.year}-${d.month}-${d.day}';
+
+  Map<String, Attendance> get _attendanceByDay {
+    final cached = _attIndex;
+    if (cached != null && identical(_attIndexList, attendance) && _attIndexLen == attendance.length) return cached;
+    _attIndexList = attendance;
+    _attIndexLen = attendance.length;
+    final map = <String, Attendance>{};
+    for (final a in attendance) {
+      // First record wins, matching the previous linear-scan behaviour.
+      map.putIfAbsent(_dayKey(a.employeeId, a.date), () => a);
+    }
+    return _attIndex = map;
+  }
+
   // ---------------------------------------------------------------- session
 
   UserRole? get role => _role;
@@ -77,12 +192,19 @@ class AppController extends ChangeNotifier {
   Future<void> start(UserRole role) {
     _role = role;
     _meId = _repo.userIdFor(role);
+    _startRequestsPolling(role);
     return load(force: true);
   }
 
   void reset() {
+    _requestsTimer?.cancel();
+    _requestsTimer = null;
     _role = null;
     _meId = '';
+    _balancesByEmp.clear();
+    _localAllowances.clear();
+    myWfhBalance = null;
+    apiBalances = [];
     loaded = false;
     loading = false;
     error = null;
@@ -114,17 +236,33 @@ class AppController extends ChangeNotifier {
         DateTime.now().difference(_loadedAt!) < dataFreshFor) {
       return Future.value();
     }
-    final f = _load();
+    final f = _load(silent: false);
     _loading = f;
     return f.whenComplete(() {
       if (identical(_loading, f)) _loading = null;
     });
   }
 
-  Future<void> _load() async {
+  /// Refetches everything from the server, bypassing the HTTP response cache,
+  /// so changes made elsewhere (e.g. shift times edited in the admin panel)
+  /// show up. Used by pull-to-refresh and when the app returns to the
+  /// foreground. If it fails, the data already on screen is kept.
+  Future<void> refresh() {
+    if (_role == null) return Future.value();
+    final running = _loading;
+    if (running != null) return running;
+    _repo.clearCache();
+    final f = _load(silent: loaded);
+    _loading = f;
+    return f.whenComplete(() {
+      if (identical(_loading, f)) _loading = null;
+    });
+  }
+
+  Future<void> _load({required bool silent}) async {
     final gen = _generation;
     loading = true;
-    error = null;
+    if (!silent) error = null;
     notifyListeners();
     try {
       final s = await _repo.load();
@@ -148,11 +286,16 @@ class AppController extends ChangeNotifier {
       tickets = s.tickets;
       auditLogs = s.auditLogs;
       apiBalances = s.leaveBalances;
+      myWfhBalance = s.wfhBalance;
+      _balancesByEmp.clear();
+      _fetchedRanges.clear();
+      _assetImages.clear();
       loaded = true;
       _loadedAt = DateTime.now();
     } catch (e) {
       if (gen != _generation) return;
-      error = 'Could not load data. Please check your connection and try again.';
+      // A background refresh that fails keeps the data already on screen.
+      if (!silent) error = 'Could not load data. Please check your connection and try again.';
     }
     loading = false;
     notifyListeners();
@@ -179,11 +322,11 @@ class AppController extends ChangeNotifier {
 
   // ---------------------------------------------------------------- lookups
 
-  Employee get me => employees.firstWhere(
-        (e) => e.id == _meId,
-        orElse: () => employees.isNotEmpty
-            ? employees.first
-            : Employee(
+  Employee get me =>
+      _employeesById[_meId] ??
+      (employees.isNotEmpty
+          ? employees.first
+          : Employee(
                 id: 'me',
                 name: 'User',
                 email: '',
@@ -193,23 +336,44 @@ class AppController extends ChangeNotifier {
                 branch: '',
                 shift: '',
                 joinDate: DateTime.now(),
-              ),
-      );
+              ));
 
-  Employee? employeeById(String id) {
-    for (final e in employees) {
-      if (e.id == id) return e;
-    }
-    return null;
-  }
+  Employee? employeeById(String id) => _employeesById[id];
 
   String nameOf(String id) => employeeById(id)?.name ?? 'Unknown';
 
   static final _fallbackShift =
       Shift(id: '0', name: 'General', startHour: 9, startMinute: 0, endHour: 18, endMinute: 0);
 
-  Shift shiftOf(Employee e) =>
-      shifts.firstWhere((s) => s.name == e.shift, orElse: () => shifts.isNotEmpty ? shifts.first : _fallbackShift);
+  /// The employee's assigned shift. Someone with no (or an unknown) shift gets
+  /// the company's usual shift: the one most employees are on, or the only
+  /// one defined. The hard-coded 9:00-18:00 is a last resort for when the
+  /// server returned no shifts at all.
+  Shift shiftOf(Employee e) {
+    for (final s in shifts) {
+      if (s.name == e.shift) return s;
+    }
+    return _defaultShift;
+  }
+
+  Shift? _defaultShiftCache;
+
+  Shift get _defaultShift {
+    final cached = _defaultShiftCache;
+    if (cached != null) return cached;
+    if (shifts.isEmpty) return _fallbackShift;
+    final counts = <String, int>{};
+    for (final e in employees) {
+      if (e.shift.isNotEmpty) counts[e.shift] = (counts[e.shift] ?? 0) + 1;
+    }
+    var best = shifts.first;
+    var bestCount = -1;
+    for (final s in shifts) {
+      final n = counts[s.name] ?? 0;
+      if (n > bestCount) (best, bestCount) = (s, n);
+    }
+    return _defaultShiftCache = best;
+  }
 
   List<Employee> get team => employees.where((e) => e.managerId == _meId).toList();
 
@@ -228,15 +392,17 @@ class AppController extends ChangeNotifier {
 
   // ------------------------------------------------------------- attendance
 
-  Attendance? _todayFor(String empId) {
-    final t = dateOnly(DateTime.now());
-    for (final a in attendance) {
-      if (a.employeeId == empId && sameDay(a.date, t)) return a;
-    }
-    return null;
-  }
+  Attendance? _todayFor(String empId) => recordOn(empId, DateTime.now());
 
   Attendance? get myToday => _todayFor(_meId);
+
+  /// When to remind me to check out: my shift end today, while I'm checked in
+  /// and haven't checked out (also during a break). Null otherwise.
+  DateTime? get checkOutReminderAt {
+    final a = myToday;
+    if (a == null || a.checkIn == null || a.checkOut != null) return null;
+    return shiftWindow(_meId, a.date).end;
+  }
 
   WorkState get workState {
     final a = myToday;
@@ -262,19 +428,36 @@ class AppController extends ChangeNotifier {
   }
 
   /// Attendance status of an employee on a given day (absent when no record).
-  AttendanceStatus statusOn(String empId, DateTime d) {
-    for (final a in attendance) {
-      if (a.employeeId == empId && sameDay(a.date, d)) return a.status;
-    }
-    return AttendanceStatus.absent;
+  /// A day with no record is a holiday when one is set for it, else absent.
+  AttendanceStatus statusOn(String empId, DateTime d) =>
+      recordOn(empId, d)?.status ?? (isHoliday(d) ? AttendanceStatus.holiday : AttendanceStatus.absent);
+
+  /// Holiday dates (date only), from the list HR / Admin keep.
+  Set<DateTime> get holidayDates => {for (final h in holidays) dateOnly(h.date)};
+
+  bool isHoliday(DateTime d) => holidays.any((h) => sameDay(h.date, d));
+
+  /// The holiday on [d], if any.
+  Holiday? holidayOn(DateTime d) => holidays.where((h) => sameDay(h.date, d)).firstOrNull;
+
+  /// Holidays from today on, soonest first.
+  List<Holiday> get upcomingHolidays {
+    final today = dateOnly(DateTime.now());
+    return holidays.where((h) => !dateOnly(h.date).isBefore(today)).toList()..sort((a, b) => a.date.compareTo(b.date));
   }
 
-  Attendance? recordOn(String empId, DateTime d) {
-    for (final a in attendance) {
-      if (a.employeeId == empId && sameDay(a.date, d)) return a;
+  /// Leave days of [from]..[to]: Mon - Fri that are not holidays (0.5 for a
+  /// half day on a working day). Same rule as the server.
+  double leaveDaysBetween(DateTime from, DateTime to, {bool halfDay = false}) {
+    final skip = holidayDates;
+    var n = 0;
+    for (var d = dateOnly(from); !d.isAfter(dateOnly(to)); d = DateTime(d.year, d.month, d.day + 1)) {
+      if (d.weekday < DateTime.saturday && !skip.contains(d)) n++;
     }
-    return null;
+    return halfDay ? (n > 0 ? 0.5 : 0) : n.toDouble();
   }
+
+  Attendance? recordOn(String empId, DateTime d) => _attendanceByDay[_dayKey(empId, d)];
 
   List<Attendance> attendanceBetween(DateTime from, DateTime to, {Set<String>? ids}) {
     final a = dateOnly(from);
@@ -282,6 +465,47 @@ class AppController extends ChangeNotifier {
     return attendance
         .where((r) => !r.date.isBefore(a) && !r.date.isAfter(b) && (ids == null || ids.contains(r.employeeId)))
         .toList();
+  }
+
+  /// Ranges already fetched by [ensureAttendanceFor] ("empId|from|to");
+  /// cleared on every full load.
+  final Set<String> _fetchedRanges = {};
+
+  /// Makes sure [empId]'s attendance for [from]..[to] is loaded (the startup
+  /// load only covers the last few months). Merges the server rows into
+  /// [attendance]; today's record (with its live breaks) is kept as is.
+  /// Returns an error message, or null.
+  bool hasAttendanceRange(String empId, DateTime from, DateTime to) =>
+      _fetchedRanges.contains('$empId|${dateOnly(from)}|${dateOnly(to)}');
+
+  Future<String?> ensureAttendanceFor(String empId, DateTime from, DateTime to) async {
+    final key = '$empId|${dateOnly(from)}|${dateOnly(to)}';
+    if (_fetchedRanges.contains(key)) return null;
+    final gen = _generation;
+    try {
+      final rows = await _repo.loadAttendanceFor(empId, from, to);
+      if (gen != _generation) return null;
+      _fetchedRanges.add(key);
+      if (rows.isEmpty) return null;
+      final office = employeeById(empId)?.branch;
+      final now = DateTime.now();
+      final merged = [...attendance];
+      for (final r in rows) {
+        if (office != null && office.isNotEmpty) r.office = office;
+        final i = merged.indexWhere((a) => a.id == r.id || (a.employeeId == r.employeeId && sameDay(a.date, r.date)));
+        if (i < 0) {
+          merged.add(r);
+        } else if (!sameDay(r.date, now)) {
+          merged[i] = r;
+        }
+      }
+      attendance = merged;
+      notifyListeners();
+      return null;
+    } catch (e) {
+      debugPrint('ensureAttendanceFor failed: $e');
+      return 'Could not load attendance for this period. Check your connection and try again.';
+    }
   }
 
   /// Office-wide work-from-home weekday (matches the API's default
@@ -302,6 +526,30 @@ class AppController extends ChangeNotifier {
   }
 
   bool get isMyWfhToday => isWfhDay(_meId, DateTime.now());
+
+  /// Shift of [empId] (the company's usual shift when unknown).
+  Shift shiftFor(String empId) {
+    final e = employeeById(empId);
+    return e == null ? _defaultShift : shiftOf(e);
+  }
+
+  /// Start and end of [empId]'s shift on [day]; the end is on the next day
+  /// for a night shift that runs past midnight.
+  ({DateTime start, DateTime end}) shiftWindow(String empId, DateTime day) {
+    final s = shiftFor(empId);
+    final start = DateTime(day.year, day.month, day.day, s.startHour, s.startMinute);
+    var end = DateTime(day.year, day.month, day.day, s.endHour, s.endMinute);
+    if (!end.isAfter(start)) end = end.add(const Duration(days: 1));
+    return (start: start, end: end);
+  }
+
+  /// Status a day gets for a check-in at [checkIn], matching the API's rule:
+  /// WFH on a WFH day, late after shift start + grace, otherwise present.
+  AttendanceStatus punchStatus(String empId, DateTime day, DateTime checkIn) {
+    if (isWfhDay(empId, day)) return AttendanceStatus.wfh;
+    final limit = shiftWindow(empId, day).start.add(Duration(minutes: shiftFor(empId).graceMinutes));
+    return checkIn.isAfter(limit) ? AttendanceStatus.late : AttendanceStatus.present;
+  }
 
   /// Adds the distance from the employee's branch office to a GPS fix.
   PunchLocation? _withDistance(PunchLocation? loc, Employee e) {
@@ -342,16 +590,11 @@ class AppController extends ChangeNotifier {
     try {
       final now = DateTime.now();
       final e = me;
-      final shift = shiftOf(e);
-      final limit = DateTime(now.year, now.month, now.day, shift.startHour, shift.startMinute)
-          .add(Duration(minutes: shift.graceMinutes));
       final rec = Attendance(
         id: 'A-${e.id}-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}',
         employeeId: e.id,
         date: dateOnly(now),
-        status: isWfhDay(e.id, now)
-            ? AttendanceStatus.wfh
-            : (now.isAfter(limit) ? AttendanceStatus.late : AttendanceStatus.present),
+        status: punchStatus(e.id, now, now),
         checkIn: now,
         office: e.branch,
       )
@@ -447,25 +690,33 @@ class AppController extends ChangeNotifier {
 
   // ------------------------------------------------------------- leave / WFH
 
-  static const Map<String, double> leaveQuota = {
-    'Casual Leave': 12,
-    'Sick Leave': 10,
-    'Earned Leave': 18,
-    'Comp Off': 4,
-  };
+  /// Suggested yearly allowance per leave type: the leave types' "Max days /
+  /// year" (admin website). Only prefills HR's allowance form; what an
+  /// employee may take is the allowance HR set for them ([balancesFor]).
+  Map<String, double> get leaveQuota => _repo.leaveQuotas;
 
   /// Leave types offered by the backend in API mode; demo quota in mock mode.
   List<String> get leaveTypes =>
       _repo.leaveTypeNames.isNotEmpty ? _repo.leaveTypeNames : leaveQuota.keys.toList();
+
+  /// Balances fetched from the server per employee (HR viewing a profile,
+  /// or my own after a request).
+  final Map<String, Allowances> _balancesByEmp = {};
+
+  /// Mock mode only: allowances HR set on this phone (no server).
+  final Map<String, ({Map<String, double> leave, double wfh})> _localAllowances = {};
+
+  /// My yearly WFH allowance from the server (null in mock mode / unknown).
+  LeaveBalance? myWfhBalance;
+
+  bool get _isMock => _repo is MockAppRepository;
 
   /// Expense / ticket categories for dropdowns (API lookups, demo in mock).
   List<String> get expenseCategories =>
       _repo.expenseCategoryNames.isNotEmpty ? _repo.expenseCategoryNames : const ['Travel', 'Meals', 'Equipment', 'Training', 'Software', 'Office'];
 
   List<String> get ticketCategories =>
-      _repo.ticketCategoryNames.isNotEmpty ? _repo.ticketCategoryNames : const ['IT Support', 'HR Query', 'Facilities', 'Payroll', 'Other'];
-
-  static const double wfhMonthlyQuota = 6;
+      _repo.ticketCategoryNames.isNotEmpty ? _repo.ticketCategoryNames : const ['HR', 'Manager', 'Super Admin'];
 
   List<LeaveRequest> leavesFor(String empId) {
     final l = leaves.where((r) => r.employeeId == empId).toList();
@@ -473,32 +724,247 @@ class AppController extends ChangeNotifier {
     return l;
   }
 
+  /// [empId]'s leave balance per type for this year: the allowance HR set
+  /// (0 until set), minus approved and pending days. Empty while the
+  /// server's numbers are not known yet.
   List<LeaveBalance> balancesFor(String empId) {
-    if (apiBalances.isNotEmpty && empId == _meId) return apiBalances;
-    final mine = leaves.where((l) => l.employeeId == empId);
-    return leaveQuota.entries.map((q) {
-      double used = 0, pending = 0;
-      for (final l in mine.where((l) => l.type == q.key)) {
-        if (l.status == RequestStatus.approved) used += l.days;
-        if (l.status == RequestStatus.pending) pending += l.days;
+    final fetched = _balancesByEmp[empId];
+    if (fetched != null) return fetched.leave;
+    if (empId == _meId && apiBalances.isNotEmpty) return apiBalances;
+    if (!_isMock) return const [];
+    // Mock mode: work it out from the requests on the phone.
+    final year = DateTime.now().year;
+    final allowance = _localAllowances[empId]?.leave ?? leaveQuota;
+    final mine = leaves.where((l) => l.employeeId == empId && l.from.year == year);
+    return [
+      for (final type in leaveTypes)
+        () {
+          double used = 0, pending = 0;
+          for (final l in mine.where((l) => l.type == type)) {
+            if (l.status == RequestStatus.approved) used += l.days;
+            if (l.status == RequestStatus.pending) pending += l.days;
+          }
+          return LeaveBalance(type: type, total: allowance[type] ?? 0, used: used, pending: pending);
+        }(),
+    ];
+  }
+
+  /// WFH days of [from]..[to] that use the allowance: weekdays, not the
+  /// company-wide WFH weekday and not a holiday (same rule as the server).
+  static double wfhCountedDays(DateTime from, DateTime to, {int? year, Set<DateTime> holidays = const {}}) {
+    var n = 0;
+    for (var d = dateOnly(from); !d.isAfter(dateOnly(to)); d = DateTime(d.year, d.month, d.day + 1)) {
+      if (year != null && d.year != year) continue;
+      if (d.weekday >= DateTime.saturday || d.weekday == wfhWeekday || holidays.contains(d)) continue;
+      n++;
+    }
+    return n.toDouble();
+  }
+
+  /// [empId]'s yearly work-from-home allowance and what is left of it.
+  /// Null while the server's numbers are not known yet.
+  LeaveBalance? wfhBalanceFor(String empId) {
+    final fetched = _balancesByEmp[empId];
+    if (fetched != null) return fetched.wfh;
+    if (empId == _meId && myWfhBalance != null) return myWfhBalance;
+    if (!_isMock) return null;
+    final year = DateTime.now().year;
+    double used = 0, pending = 0;
+    for (final w in wfhRequests.where((w) => w.employeeId == empId)) {
+      final n = wfhCountedDays(w.from, w.to, year: year, holidays: holidayDates);
+      if (w.status == RequestStatus.approved) used += n;
+      if (w.status == RequestStatus.pending) pending += n;
+    }
+    return LeaveBalance(
+      type: 'Work from home',
+      total: _localAllowances[empId]?.wfh ?? MockAppRepository.demoWfhDays,
+      used: used,
+      pending: pending,
+    );
+  }
+
+  /// Why I can't apply for leave right now (nothing left of any allowance),
+  /// or null when I can. The server checks again on submit.
+  String? get leaveBlockedReason {
+    final b = balancesFor(_meId);
+    if (b.isEmpty || b.any((x) => !x.exhausted)) return null;
+    final year = DateTime.now().year;
+    return b.every((x) => x.total <= 0)
+        ? 'Your leave allowance for $year has not been set yet. Please contact HR.'
+        : 'You have no leave left for $year (0 days remaining). Please contact HR if you need more.';
+  }
+
+  /// Why I can't take [type] (its allowance is used up), or null.
+  String? leaveTypeBlockedReason(String type) {
+    for (final b in balancesFor(_meId)) {
+      if (b.type != type || !b.exhausted) continue;
+      final year = DateTime.now().year;
+      return b.total <= 0
+          ? 'You have no $type allowance for $year. Please contact HR.'
+          : 'You have used all your $type for $year (0 of ${_n(b.total)} days left).';
+    }
+    return null;
+  }
+
+  /// Why I can't request work from home (allowance used up), or null.
+  String? get wfhBlockedReason {
+    final b = wfhBalanceFor(_meId);
+    if (b == null || !b.exhausted) return null;
+    final year = DateTime.now().year;
+    return b.total <= 0
+        ? 'Your work from home allowance for $year has not been set yet. Please contact HR.'
+        : 'You have used all your work from home days for $year (0 of ${_n(b.total)} left).';
+  }
+
+  static String _n(double v) => v % 1 == 0 ? v.toInt().toString() : v.toString();
+
+  /// Fetches [empId]'s leave and WFH balances from the server (no-op in
+  /// mock mode).
+  Future<void> ensureBalancesFor(String empId) async {
+    final gen = _generation;
+    final b = await _repo.loadBalancesFor(empId);
+    if (b == null || gen != _generation) return;
+    _storeAllowances(empId, b);
+    notifyListeners();
+  }
+
+  void _storeAllowances(String empId, Allowances b) {
+    _balancesByEmp[empId] = b;
+    if (empId == _meId) {
+      apiBalances = b.leave;
+      myWfhBalance = b.wfh;
+    }
+  }
+
+  /// HR sets [empId]'s allowance for this year: days per leave type and
+  /// WFH days. Returns false when it was refused (error reported).
+  Future<bool> saveAllowances(String empId, {required Map<String, double> leave, required double wfhDays}) async {
+    Allowances? saved;
+    if (!await _persist(() async => saved = await _repo.saveAllowances(empId, leave: leave, wfhDays: wfhDays))) return false;
+    if (saved != null) {
+      _storeAllowances(empId, saved!);
+    } else {
+      _localAllowances[empId] = (leave: {...leaveQuota, ...leave}, wfh: wfhDays);
+    }
+    notifyListeners();
+    return true;
+  }
+
+  /// HR gives everyone without an allowance this year the default (each
+  /// leave type's "Max days / year" and [wfhDays] WFH days). Returns the
+  /// result message, or null when it failed (error reported).
+  Future<String?> applyDefaultAllowances({double? wfhDays}) async {
+    String? message;
+    if (!await _persist(() async => message = await _repo.applyDefaultAllowances(wfhDays: wfhDays))) return null;
+    if (_isMock) {
+      for (final e in employees) {
+        _localAllowances.putIfAbsent(e.id, () => (leave: {...leaveQuota}, wfh: wfhDays ?? MockAppRepository.demoWfhDays));
       }
-      return LeaveBalance(type: q.key, total: q.value, used: used, pending: pending);
-    }).toList();
+    }
+    _balancesByEmp.clear();
+    notifyListeners();
+    unawaited(ensureBalancesFor(_meId));
+    return message;
+  }
+
+  /// True when the signed-in user may add / cancel leave and WFH for others.
+  bool get canManageLeave => _role == UserRole.hr;
+
+  /// HR adds already-approved leave for [empId]. Returns false when it was
+  /// refused (the error has been reported).
+  Future<bool> addLeaveFor(
+    String empId, {
+    required String type,
+    required DateTime from,
+    required DateTime to,
+    bool halfDay = false,
+    String reason = '',
+  }) async {
+    for (final l in leaves) {
+      if (l.employeeId == empId && l.status != RequestStatus.rejected && _overlaps(l.from, l.to, from, to)) {
+        _writeErrors.add('${employeeById(empId)?.name ?? 'This employee'} already has ${l.type} on these dates.');
+        return false;
+      }
+    }
+    final need = leaveDaysBetween(from, to, halfDay: halfDay);
+    for (final b in balancesFor(empId)) {
+      if (b.type == type && b.limited && need > b.remaining) {
+        final who = employeeById(empId)?.name ?? 'This employee';
+        _writeErrors.add(b.total <= 0
+            ? '$who has no $type allowance this year. Set their allowance first.'
+            : '$who has only ${_n(b.remaining)} of ${_n(b.total)} days of $type left.');
+        return false;
+      }
+    }
+    LeaveRequest? created;
+    if (!await _persist(() async => created = await _repo.addLeaveFor(empId, type: type, from: from, to: to, halfDay: halfDay, reason: reason))) {
+      return false;
+    }
+    leaves.add(created!);
+    _balancesByEmp.remove(empId);
+    notifyListeners();
+    unawaited(ensureBalancesFor(empId));
+    return true;
+  }
+
+  /// HR cancels approved leave; the days go back to the balance.
+  Future<bool> cancelLeaveFor(LeaveRequest r) async {
+    if (!await _persist(() => _repo.cancelLeaveFor(r))) return false;
+    r.status = RequestStatus.rejected;
+    r.reviewerNote = 'Cancelled';
+    _balancesByEmp.remove(r.employeeId);
+    notifyListeners();
+    unawaited(ensureBalancesFor(r.employeeId));
+    return true;
+  }
+
+  /// HR adds already-approved work from home for [empId] (today or later).
+  Future<bool> addWfhFor(String empId, {required DateTime from, required DateTime to, String reason = ''}) async {
+    if (dateOnly(from).isBefore(dateOnly(DateTime.now()))) {
+      _writeErrors.add('Work from home can start today at the earliest. For a past day, correct the attendance instead.');
+      return false;
+    }
+    for (final w in wfhRequests) {
+      if (w.employeeId == empId && w.status == RequestStatus.approved && _overlaps(w.from, w.to, from, to)) {
+        _writeErrors.add('${employeeById(empId)?.name ?? 'This employee'} is already working from home on some of these dates.');
+        return false;
+      }
+    }
+    final bal = wfhBalanceFor(empId);
+    final need = wfhCountedDays(from, to, year: from.year, holidays: holidayDates);
+    if (bal != null && from.year == DateTime.now().year && need > bal.remaining) {
+      final who = employeeById(empId)?.name ?? 'This employee';
+      _writeErrors.add(bal.total <= 0
+          ? '$who has no work from home allowance this year. Set their allowance first.'
+          : '$who has only ${_n(bal.remaining)} of ${_n(bal.total)} work from home days left.');
+      return false;
+    }
+    WFHRequest? created;
+    if (!await _persist(() async => created = await _repo.addWfhFor(empId, from: from, to: to, reason: reason))) return false;
+    wfhRequests.add(created!);
+    _balancesByEmp.remove(empId);
+    notifyListeners();
+    unawaited(ensureBalancesFor(empId));
+    return true;
+  }
+
+  /// HR cancels approved WFH that hasn't ended (WFH already under way now
+  /// ends yesterday instead).
+  Future<bool> cancelWfhFor(WFHRequest w) async {
+    WFHRequest? updated;
+    if (!await _persist(() async => updated = await _repo.cancelWfhFor(w))) return false;
+    final i = wfhRequests.indexOf(w);
+    if (i >= 0) wfhRequests[i] = updated!;
+    _balancesByEmp.remove(w.employeeId);
+    notifyListeners();
+    unawaited(ensureBalancesFor(w.employeeId));
+    return true;
   }
 
   List<WFHRequest> wfhFor(String empId) {
     final l = wfhRequests.where((r) => r.employeeId == empId).toList();
     l.sort((a, b) => b.from.compareTo(a.from));
     return l;
-  }
-
-  double wfhUsedThisMonth(String empId) {
-    final now = DateTime.now();
-    double used = 0;
-    for (final w in wfhRequests.where((w) => w.employeeId == empId && w.status != RequestStatus.rejected)) {
-      if (w.from.year == now.year && w.from.month == now.month) used += w.days;
-    }
-    return used;
   }
 
   static bool _overlaps(DateTime aFrom, DateTime aTo, DateTime bFrom, DateTime bTo) =>
@@ -534,6 +1000,11 @@ class AppController extends ChangeNotifier {
       _writeErrors.add('You already have a leave request for these dates.');
       return false;
     }
+    final blocked = leaveTypeBlockedReason(type);
+    if (blocked != null) {
+      _writeErrors.add(blocked);
+      return false;
+    }
     final r = LeaveRequest(
       id: _newId('L'),
       employeeId: _meId,
@@ -541,6 +1012,7 @@ class AppController extends ChangeNotifier {
       from: from,
       to: to,
       halfDay: halfDay,
+      totalDays: leaveDaysBetween(from, to, halfDay: halfDay),
       reason: reason,
       appliedOn: DateTime.now(),
       hasAttachment: attachment,
@@ -549,6 +1021,7 @@ class AppController extends ChangeNotifier {
     if (!await _persist(() => _repo.saveLeave(r), undo: () => leaves.remove(r))) return false;
     _addNotification('Leave request submitted', '$type for ${r.days % 1 == 0 ? r.days.toInt() : r.days} day(s) is pending approval.', 'leave');
     notifyListeners();
+    unawaited(ensureBalancesFor(_meId));
     return true;
   }
 
@@ -557,21 +1030,54 @@ class AppController extends ChangeNotifier {
       _writeErrors.add('You already have a work from home request for these dates.');
       return false;
     }
+    final blocked = wfhBlockedReason;
+    if (blocked != null) {
+      _writeErrors.add(blocked);
+      return false;
+    }
+    final bal = wfhBalanceFor(_meId);
+    final need = wfhCountedDays(from, to, year: from.year, holidays: holidayDates);
+    if (bal != null && from.year == DateTime.now().year && need > bal.remaining) {
+      _writeErrors.add('You have only ${_n(bal.remaining)} of ${_n(bal.total)} work from home days left; this request needs ${_n(need)}.');
+      return false;
+    }
     final r = WFHRequest(id: _newId('W'), employeeId: _meId, from: from, to: to, reason: reason, appliedOn: DateTime.now());
     wfhRequests.add(r);
     if (!await _persist(() => _repo.saveWfh(r), undo: () => wfhRequests.remove(r))) return false;
     _addNotification('WFH request submitted', 'Your work from home request is pending approval.', 'leave');
     notifyListeners();
+    unawaited(ensureBalancesFor(_meId));
     return true;
   }
 
+  /// Submits a correction. Pass only the time(s) being corrected; a null
+  /// [checkIn] / [checkOut] keeps the recorded value (same rule as the API).
   Future<bool> submitRegularization({
     required DateTime date,
-    required DateTime checkIn,
-    required DateTime checkOut,
+    DateTime? checkIn,
+    DateTime? checkOut,
     required String reason,
     required bool attachment,
   }) async {
+    if (pendingRegularizationOn(date) != null) {
+      _writeErrors.add('You already have a pending regularization request for ${Fmt.date(date)}.');
+      return false;
+    }
+    if (checkIn == null && checkOut == null) {
+      _writeErrors.add('Enter the check-in or check-out time to correct.');
+      return false;
+    }
+    final rec = recordOn(_meId, date);
+    final effIn = checkIn ?? rec?.checkIn;
+    final effOut = checkOut ?? rec?.checkOut;
+    if (checkOut != null && effIn == null) {
+      _writeErrors.add('No check-in is recorded for this day. Enter the check-in time too.');
+      return false;
+    }
+    if (effIn != null && effOut != null && !effOut.isAfter(effIn)) {
+      _writeErrors.add('Check-out time must be after check-in time.');
+      return false;
+    }
     final r = RegularizationRequest(
       id: _newId('R'),
       employeeId: _meId,
@@ -591,20 +1097,37 @@ class AppController extends ChangeNotifier {
 
   List<RegularizationRequest> regularizationsFor(String empId) {
     final l = regularizations.where((r) => r.employeeId == empId).toList();
-    l.sort((a, b) => b.date.compareTo(a.date));
+    l.sort((a, b) {
+      final byDate = b.date.compareTo(a.date);
+      return byDate != 0 ? byDate : b.appliedOn.compareTo(a.appliedOn);
+    });
     return l;
+  }
+
+  /// The user's pending regularization request for [day], if any.
+  RegularizationRequest? pendingRegularizationOn(DateTime day) {
+    for (final r in regularizations) {
+      if (r.employeeId == _meId && r.status == RequestStatus.pending && sameDay(r.date, day)) return r;
+    }
+    return null;
   }
 
   // --------------------------------------------------------------- approvals
 
   String _rangeText(DateTime a, DateTime b) => sameDay(a, b) ? Fmt.date(a) : '${Fmt.dateShort(a)} - ${Fmt.date(b)}';
 
-  List<ApprovalItem> approvals({Set<String>? employeeIds, Set<ApprovalKind>? kinds}) {
-    bool ok(String id) => employeeIds == null || employeeIds.contains(id);
-    bool kindOk(ApprovalKind k) => kinds == null || kinds.contains(k);
+  /// Every approval item, sorted (pending first, then newest). Built once per
+  /// data change (cleared in [notifyListeners]); [approvals] filters it.
+  List<ApprovalItem> get _allApprovals => _approvalsCache ??= _buildApprovals();
+
+  List<ApprovalItem> approvals({Set<String>? employeeIds, Set<ApprovalKind>? kinds}) => _allApprovals
+      .where((a) => (employeeIds == null || employeeIds.contains(a.employeeId)) && (kinds == null || kinds.contains(a.kind)))
+      .toList();
+
+  List<ApprovalItem> _buildApprovals() {
     final items = <ApprovalItem>[];
-    if (kindOk(ApprovalKind.leave)) {
-      for (final l in leaves.where((l) => ok(l.employeeId))) {
+    {
+      for (final l in leaves) {
         items.add(ApprovalItem(
           id: l.id,
           kind: ApprovalKind.leave,
@@ -617,28 +1140,28 @@ class AppController extends ChangeNotifier {
         ));
       }
     }
-    if (kindOk(ApprovalKind.wfh)) {
-      for (final w in wfhRequests.where((w) => ok(w.employeeId))) {
+    {
+      for (final w in wfhRequests) {
         items.add(ApprovalItem(
           id: w.id,
           kind: ApprovalKind.wfh,
           employeeId: w.employeeId,
           title: 'Work from home',
-          detail: '${_rangeText(w.from, w.to)}  -  ${w.days} day(s)',
+          detail: '${_rangeText(w.from, w.to)}  -  ${_n(wfhCountedDays(w.from, w.to, holidays: holidayDates))} day(s)',
           reason: w.reason,
           status: w.status,
           appliedOn: w.appliedOn,
         ));
       }
     }
-    if (kindOk(ApprovalKind.regularization)) {
-      for (final r in regularizations.where((r) => ok(r.employeeId))) {
+    {
+      for (final r in regularizations) {
         items.add(ApprovalItem(
           id: r.id,
           kind: ApprovalKind.regularization,
           employeeId: r.employeeId,
           title: 'Attendance correction',
-          detail: '${Fmt.date(r.date)}  -  ${Fmt.time(r.requestedIn)} to ${Fmt.time(r.requestedOut)}',
+          detail: '${Fmt.date(r.date)}  -  ${r.describe(Fmt.time)}',
           reason: r.reason,
           status: r.status,
           appliedOn: r.appliedOn,
@@ -653,8 +1176,9 @@ class AppController extends ChangeNotifier {
     return items;
   }
 
-  int pendingCount({Set<String>? employeeIds}) =>
-      approvals(employeeIds: employeeIds).where((a) => a.status == RequestStatus.pending).length;
+  int pendingCount({Set<String>? employeeIds}) => _allApprovals
+      .where((a) => a.status == RequestStatus.pending && (employeeIds == null || employeeIds.contains(a.employeeId)))
+      .length;
 
   /// Approves or rejects a request. Returns false when the server rejected
   /// the review (the local status is restored and an error is reported).
@@ -670,6 +1194,11 @@ class AppController extends ChangeNotifier {
     _audit('$verb ${item.kind.label.toLowerCase()} request', '${nameOf(item.employeeId)} - ${item.title}',
         status == RequestStatus.approved ? Icons.check_circle_outline : Icons.cancel_outlined);
     notifyListeners();
+    // The server re-evaluates a corrected day (status, shift, worked minutes)
+    // and may have created the record: reload so the app shows its values.
+    if (item.kind == ApprovalKind.regularization && status == RequestStatus.approved && _repo is! MockAppRepository) {
+      unawaited(refresh());
+    }
     return true;
   }
 
@@ -698,7 +1227,11 @@ class AppController extends ChangeNotifier {
         r.status = status;
         undo.add(() => r.status = prev);
         if (status == RequestStatus.approved) {
+          // Re-evaluated like a punch at the corrected time (same rule as the
+          // API). A side that was not corrected keeps its recorded value.
           final existing = recordOn(r.employeeId, r.date);
+          final newIn = r.requestedIn ?? existing?.checkIn;
+          final newStatus = newIn == null ? (existing?.status ?? AttendanceStatus.absent) : punchStatus(r.employeeId, r.date, newIn);
           if (existing != null) {
             final (oIn, oOut, oStatus, oNote) = (existing.checkIn, existing.checkOut, existing.status, existing.note);
             undo.add(() => existing
@@ -706,9 +1239,9 @@ class AppController extends ChangeNotifier {
               ..checkOut = oOut
               ..status = oStatus
               ..note = oNote);
-            existing.checkIn = r.requestedIn;
-            existing.checkOut = r.requestedOut;
-            existing.status = AttendanceStatus.present;
+            existing.checkIn = newIn;
+            existing.checkOut = r.requestedOut ?? existing.checkOut;
+            existing.status = newStatus;
             existing.note = 'Regularized';
             await _repo.saveAttendance(existing);
           } else {
@@ -717,7 +1250,7 @@ class AppController extends ChangeNotifier {
               id: 'A-${r.employeeId}-${r.date.year}${r.date.month.toString().padLeft(2, '0')}${r.date.day.toString().padLeft(2, '0')}',
               employeeId: r.employeeId,
               date: dateOnly(r.date),
-              status: AttendanceStatus.present,
+              status: newStatus,
               checkIn: r.requestedIn,
               checkOut: r.requestedOut,
               office: e?.branch ?? 'Office',
@@ -1035,9 +1568,12 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A record of the user's own action ("Leave request submitted"). Shown
+  /// as read, like the copy the server keeps in the history, so it stays in
+  /// the list after a refresh without raising the unread badge.
   void _addNotification(String title, String body, String type) {
     notifications.insert(
-        0, AppNotification(id: _newId('N'), title: title, body: body, time: DateTime.now(), type: type));
+        0, AppNotification(id: _newId('N'), title: title, body: body, time: DateTime.now(), type: type, read: true));
   }
 
   // --------------------------------------------------------------- documents
@@ -1125,15 +1661,48 @@ class AppController extends ChangeNotifier {
 
   List<Asset> assetsFor(String empId) => assets.where((a) => a.assignedTo == empId).toList();
 
-  void addAsset({required String name, required String type, required String serial}) {
-    final a = Asset(id: _newId('AS'), name: name, type: type, serial: serial);
+  /// Registers an asset, with an optional photo. Returns false (and removes
+  /// it again) when the server rejected it; the error has been reported.
+  Future<bool> addAsset({
+    required String name,
+    required String type,
+    required String serial,
+    Uint8List? imageBytes,
+    String? imageName,
+  }) async {
+    final a = Asset(
+      id: _newId('AS'),
+      name: name,
+      type: type,
+      serial: serial,
+      hasImage: imageBytes != null,
+      imageBytes: imageBytes,
+      imageName: imageName,
+    );
     assets.add(a);
     final log = _audit('Added asset', '$name ($serial)', Icons.inventory_2_outlined);
-    unawaited(_persist(() => _repo.saveAsset(a, isNew: true), undo: () {
+    notifyListeners();
+    final ok = await _persist(() => _repo.saveAsset(a, isNew: true), undo: () {
       assets.remove(a);
       auditLogs.remove(log);
-    }));
-    notifyListeners();
+    });
+    if (ok) notifyListeners();
+    return ok;
+  }
+
+  final Map<String, Future<Uint8List?>> _assetImages = {};
+
+  /// The asset's photo: the one picked on this device, else fetched once from
+  /// the server and cached. Null when there is none or it couldn't be loaded.
+  Future<Uint8List?> assetImage(Asset a) {
+    final local = a.imageBytes;
+    if (local != null) return Future.value(local);
+    if (!a.hasImage) return Future.value(null);
+    return _assetImages[a.id] ??= _repo.loadAssetImage(a).catchError((Object e) {
+      debugPrint('assetImage failed: $e');
+      _assetImages.remove(a.id); // retry on a later build
+      return null;
+    });
   }
 
   void assignAsset(Asset a, String? empId) {
@@ -1190,13 +1759,73 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Who a ticket category goes to. Mirrors the backend's `Ticket::audienceFor`:
+  /// "Manager" -> the raiser's manager, "Super Admin" -> Super Admin, anything
+  /// else -> HR (and Super Admin).
+  static String ticketAudienceOf(String category) {
+    final c = category.trim().toLowerCase();
+    if (c.contains('manager')) return 'manager';
+    if (c.contains('super') || c == 'admin') return 'super_admin';
+    return 'hr';
+  }
+
+  /// Short "goes to" label for the create-ticket form and ticket cards.
+  String ticketHandlerLabel(String category, {String? employeeId}) => switch (ticketAudienceOf(category)) {
+        'manager' => () {
+            final mgr = employeeById(employeeById(employeeId ?? _meId)?.managerId ?? '');
+            return mgr == null ? 'Your reporting manager' : '${mgr.name} (manager)';
+          }(),
+        'super_admin' => 'Super Admin',
+        _ => 'HR team',
+      };
+
+  /// Tickets other people raised that I handle. The API already returns only
+  /// the tickets routed to this user; in demo mode apply the same routing.
+  List<Ticket> get ticketInbox {
+    final r = _role;
+    final l = tickets.where((t) {
+      if (t.employeeId == _meId) return false;
+      if (_repo is! MockAppRepository) return true;
+      final audience = ticketAudienceOf(t.category);
+      if (r == UserRole.manager) {
+        return audience == 'manager' && employeeById(t.employeeId)?.managerId == _meId;
+      }
+      return r == UserRole.hr;
+    }).toList();
+    l.sort((a, b) {
+      // Tickets still waiting on support first, then newest.
+      final rank = (a.isDone ? 1 : 0).compareTo(b.isDone ? 1 : 0);
+      return rank != 0 ? rank : b.created.compareTo(a.created);
+    });
+    return l;
+  }
+
+  String ticketRaiserName(Ticket t) => t.employeeName ?? employeeById(t.employeeId)?.name ?? 'Employee';
+
+  void setTicketStatus(Ticket t, String status) {
+    final old = t.status;
+    if (old == status) return;
+    t.status = status;
+    unawaited(_persist(() => _repo.setTicketStatus(t, status), undo: () => t.status = old));
+    notifyListeners();
+  }
+
   void replyTicket(Ticket t, String text) {
     final msg = TicketMessage(fromMe: true, sender: me.name, text: text, time: DateTime.now());
     t.messages.add(msg);
-    unawaited(_persist(() => _repo.replyTicket(t, text), undo: () => t.messages.remove(msg)));
+    // Same automatic moves as the API: support answering a new ticket, or the
+    // employee answering a question support asked.
+    final old = t.status;
+    final mine = t.employeeId == _meId;
+    if (!mine && old == 'Open') t.status = 'In Progress';
+    if (mine && old == 'Waiting on you') t.status = 'In Progress';
+    unawaited(_persist(() => _repo.replyTicket(t, text), undo: () {
+      t.messages.remove(msg);
+      t.status = old;
+    }));
     notifyListeners();
-    // Simulated support agent reply (demo mode only).
-    if (_repo is! MockAppRepository) return;
+    // Simulated support agent reply (demo mode only, on my own tickets).
+    if (_repo is! MockAppRepository || !mine) return;
     Future<void>.delayed(const Duration(seconds: 2), () {
       t.messages.add(TicketMessage(
         fromMe: false,

@@ -275,6 +275,37 @@ class AppUser {
 
 typedef Json = Map<String, dynamic>;
 
+/// One short line per request (`GET /path -> 200 in 120 ms`): cheap enough
+/// to leave on in debug builds, unlike full body logging.
+class _TimingLogInterceptor extends Interceptor {
+  static const _startKey = '_t0';
+
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    options.extra[_startKey] = DateTime.now().millisecondsSinceEpoch;
+    handler.next(options);
+  }
+
+  String _took(RequestOptions o) {
+    final t0 = o.extra[_startKey];
+    return t0 is int ? '${DateTime.now().millisecondsSinceEpoch - t0} ms' : '?';
+  }
+
+  @override
+  void onResponse(Response<dynamic> response, ResponseInterceptorHandler handler) {
+    final o = response.requestOptions;
+    debugPrint('API ${o.method} ${o.uri.path} -> ${response.statusCode} in ${_took(o)}');
+    handler.next(response);
+  }
+
+  @override
+  void onError(DioException err, ErrorInterceptorHandler handler) {
+    final o = err.requestOptions;
+    debugPrint('API ${o.method} ${o.uri.path} -> ${err.response?.statusCode ?? err.type.name} in ${_took(o)}');
+    handler.next(err);
+  }
+}
+
 class _GetCacheEntry {
   _GetCacheEntry(this.env, this.at);
   final Envelope env;
@@ -312,13 +343,19 @@ class OfficeApi {
       },
     ));
     if (enableLogging) {
-      _dio.interceptors.add(LogInterceptor(
-        requestHeader: false,
-        responseHeader: false,
-        requestBody: true,
-        responseBody: true,
-        logPrint: (o) => debugPrint('$o'),
-      ));
+      // Bodies are off by default: `load()` pulls hundreds of records, and
+      // stringifying + printing every JSON payload on the UI isolate made
+      // debug runs crawl. Opt in with `--dart-define=API_LOG_BODIES=true`.
+      const logBodies = bool.fromEnvironment('API_LOG_BODIES');
+      _dio.interceptors.add(logBodies
+          ? LogInterceptor(
+              requestHeader: false,
+              responseHeader: false,
+              requestBody: true,
+              responseBody: true,
+              logPrint: (o) => debugPrint('$o'),
+            )
+          : _TimingLogInterceptor());
     }
   }
 
@@ -355,7 +392,6 @@ class OfficeApi {
     '/expense/categories': const Duration(minutes: 10),
     '/ticket-categories': const Duration(minutes: 10),
     '/meeting-rooms': const Duration(minutes: 10),
-    '/holidays': const Duration(minutes: 5),
     '/me/permissions': const Duration(minutes: 10),
     '/attendance/today': const Duration(seconds: 20),
     '/dashboard/': const Duration(seconds: 30),
@@ -496,6 +532,18 @@ class OfficeApi {
       MultipartFile.fromFile(path, filename: filename);
 
   // ── session ────────────────────────────────────────────────────────────────
+
+  /// Reads the saved token without calling /auth/me. Used by the background
+  /// notification check, which only needs to make one request.
+  Future<bool> loadStoredToken() async {
+    try {
+      _token = await _storage.read(key: _tokenKey);
+    } catch (e) {
+      debugPrint('OfficeApi.loadStoredToken: cannot read token: $e');
+      _token = null;
+    }
+    return _token != null;
+  }
 
   /// Load a saved token and refresh the user. Returns null if not logged in.
   /// Restores the saved session. Returns null when there is no saved token or
@@ -1042,6 +1090,69 @@ class OfficeApi {
   Future<Json> rejectWfh(int id, {required String comment}) async =>
       _map(await _post('/wfh/requests/$id/reject', {'comment': comment}));
 
+  // ── Leave / WFH added by HR for an employee (HR Admin / Super Admin) ──
+  /// POST /staff/{id}/leave — stored as approved, uses the balance.
+  Future<Json> addStaffLeave(
+    int staffId, {
+    required int leaveTypeId,
+    required String fromDate,
+    required String toDate,
+    bool partialDay = false,
+    String? reason,
+  }) async =>
+      _map(await _post('/staff/$staffId/leave', {
+        'leave_type_id': leaveTypeId,
+        'from_date': fromDate,
+        'to_date': toDate,
+        'partial_day': partialDay,
+        if (reason != null && reason.isNotEmpty) 'reason': reason,
+      }));
+
+  /// POST /staff/{id}/leave/{leaveId}/cancel — approved leave; days go back.
+  Future<Json> cancelStaffLeave(int staffId, int leaveId) async =>
+      _map(await _post('/staff/$staffId/leave/$leaveId/cancel'));
+
+  /// POST /staff/{id}/wfh — stored as approved; from_date today or later.
+  Future<Json> addStaffWfh(
+    int staffId, {
+    required String fromDate,
+    required String toDate,
+    String? reason,
+  }) async =>
+      _map(await _post('/staff/$staffId/wfh', {
+        'from_date': fromDate,
+        'to_date': toDate,
+        if (reason != null && reason.isNotEmpty) 'reason': reason,
+      }));
+
+  /// POST /staff/{id}/wfh/{wfhId}/cancel — upcoming is cancelled, current
+  /// WFH ends yesterday.
+  Future<Json> cancelStaffWfh(int staffId, int wfhId) async =>
+      _map(await _post('/staff/$staffId/wfh/$wfhId/cancel'));
+
+  /// GET /wfh/balance — {year, allowed, used, pending, available}
+  Future<Json> wfhBalance({int? year, int? staffId}) async =>
+      _map(await _get('/wfh/balance', query: {'year': year, 'staff_id': staffId}));
+
+  /// PUT /staff/{id}/allowances (HR/SA) — returns {leave: [...], wfh: {...}}
+  Future<Json> setStaffAllowances(
+    int staffId, {
+    required int year,
+    required Map<int, double> leave, // leave type id -> days
+    required double wfhDays,
+  }) async =>
+      _map(await _put('/staff/$staffId/allowances', {
+        'year': year,
+        'leave': [
+          for (final e in leave.entries) {'leave_type_id': e.key, 'days': e.value},
+        ],
+        'wfh_days': wfhDays,
+      }));
+
+  /// POST /allowances/defaults (HR/SA) — fills missing allowances for the year.
+  Future<Envelope> applyDefaultAllowances({required int year, double? wfhDays}) =>
+      _send('POST', '/allowances/defaults', body: {'year': year, if (wfhDays != null) 'wfh_days': wfhDays});
+
   // ═════════════════════════════════════════════════════════════════════════
   // DASHBOARDS & REPORTS
   // ═════════════════════════════════════════════════════════════════════════
@@ -1334,19 +1445,47 @@ class OfficeApi {
   Future<PagedResult> listAssets({String? status, int page = 1}) =>
       _page('/assets', page: page, query: {'status': status});
 
-  /// POST /assets
+  /// POST /assets — multipart when an [imageBytes] photo (jpg/png/webp,
+  /// max 5 MB) is attached.
   Future<Json> createAsset({
     required String assetTag,
     required String name,
     String? category,
     String? serialNumber,
-  }) async =>
-      _map(await _post('/assets', {
-        'asset_tag': assetTag,
-        'name': name,
-        'category': category,
-        'serial_number': serialNumber,
-      }));
+    List<int>? imageBytes,
+    String? imageName,
+  }) async {
+    final fields = <String, dynamic>{
+      'asset_tag': assetTag,
+      'name': name,
+      'category': category,
+      'serial_number': serialNumber,
+    };
+    if (imageBytes == null) return _map(await _post('/assets', fields));
+    fields.removeWhere((_, v) => v == null);
+    return _map(await _post('/assets', FormData.fromMap({
+      ...fields,
+      'image': MultipartFile.fromBytes(imageBytes, filename: imageName ?? 'asset.jpg'),
+    })));
+  }
+
+  /// POST /assets/{id}/image — add or replace the asset photo.
+  Future<Json> uploadAssetImage(int id, List<int> bytes, {String? filename}) async =>
+      _map(await _post('/assets/$id/image', FormData.fromMap({
+        'image': MultipartFile.fromBytes(bytes, filename: filename ?? 'asset.jpg'),
+      })));
+
+  /// GET /assets/{id}/image — the photo's bytes, or null when it has none.
+  Future<Uint8List?> assetImage(int id) async {
+    try {
+      final res = await _dio.get<List<int>>('/assets/$id/image', options: Options(responseType: ResponseType.bytes));
+      final data = res.data;
+      return data == null ? null : Uint8List.fromList(data);
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return null;
+      throw ApiException.fromDio(e);
+    }
+  }
 
   /// GET /assets/{id}
   Future<Json> getAsset(int id) async => _map(await _get('/assets/$id'));

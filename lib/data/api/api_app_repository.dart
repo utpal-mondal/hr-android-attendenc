@@ -42,6 +42,9 @@ class ApiAppRepository implements AppRepository {
   final Map<String, int> _branchIds = {};
   final Map<String, int> _shiftIds = {};
   final Map<String, int> _leaveTypeIds = {};
+
+  /// Leave type name -> "Max days / year" (0 = no limit).
+  final Map<String, double> _leaveTypeMax = {};
   final Map<String, int> _expenseCatIds = {};
   final Map<String, int> _ticketCatIds = {};
   List<LeaveBalance> _balances = const [];
@@ -74,6 +77,45 @@ class ApiAppRepository implements AppRepository {
 
   int? get _myStaffId => _api.currentUser?.staffId;
 
+  /// This year and next, so holidays added ahead (e.g. next year's list
+  /// published in December) show in the calendar too.
+  Future<List<Json>> _holidayRows(DateTime now) =>
+      Future.wait([_api.holidays(year: now.year), _api.holidays(year: now.year + 1)])
+          .then((years) => [...years[0], ...years[1]]);
+
+  @override
+  Future<List<Holiday>?> loadHolidays() async {
+    try {
+      return [for (final j in await _holidayRows(DateTime.now())) holidayFromJson(j)];
+    } catch (e) {
+      debugPrint('ApiAppRepository.loadHolidays: $e');
+      return null; // keep what is on screen
+    }
+  }
+
+  @override
+  Future<({List<LeaveRequest> leaves, List<WFHRequest> wfh, List<RegularizationRequest> regularizations})?> loadRequests() async {
+    try {
+      final rows = await Future.wait([
+        _allPages((p) => _api.listLeaveRequests(page: p, perPage: 100), pageSize: 100),
+        _allPages((p) => _api.listWfh(page: p)),
+        _allPages((p) => _api.listCorrections(page: p)),
+      ]);
+      return (
+        leaves: [for (final j in rows[0]) leaveFromJson(j)],
+        wfh: [for (final j in rows[1]) wfhFromJson(j)],
+        regularizations: [for (final j in rows[2]) correctionFromJson(j)],
+      );
+    } catch (e) {
+      debugPrint('ApiAppRepository.loadRequests: $e');
+      return null; // keep what is on screen
+    }
+  }
+
+  /// Last notification list fetched successfully, and whose it is (see
+  /// load()); never shown to a different account.
+  ({Object? user, List<Json> rows})? _lastNotifications;
+
   Future<T> _guard<T>(Future<T> f, T fallback) async {
     try {
       return await f;
@@ -88,10 +130,10 @@ class ApiAppRepository implements AppRepository {
 
   /// Runs a write call. Failures are logged, stored in [lastError] and
   /// rethrown as [RepoWriteException] so the controller can roll back.
-  Future<void> _run(String label, Future<void> Function() call) async {
+  Future<T> _run<T>(String label, Future<T> Function() call) async {
     lastError = null;
     try {
-      await call();
+      return await call();
     } on ApiException catch (e) {
       lastError = e.message;
       debugPrint('ApiAppRepository.$label failed: $e');
@@ -109,8 +151,21 @@ class ApiAppRepository implements AppRepository {
     int maxPages = 4,
     int pageSize = 20,
   }) async {
-    final out = <Json>[];
-    for (var p = 1; p <= maxPages; p++) {
+    final first = await fetch(1);
+    final out = <Json>[...first.items];
+    if (!first.hasMore(pageSize: pageSize)) return out;
+    final last = first.lastPage;
+    if (last != null) {
+      // Page count is known: fetch the rest at once, not one after another.
+      final rest = await Future.wait([
+        for (var p = 2; p <= last && p <= maxPages; p++) fetch(p),
+      ]);
+      for (final page in rest) {
+        out.addAll(page.items);
+      }
+      return out;
+    }
+    for (var p = 2; p <= maxPages; p++) {
       final page = await fetch(p);
       out.addAll(page.items);
       if (!page.hasMore(pageSize: pageSize)) break;
@@ -138,6 +193,9 @@ class ApiAppRepository implements AppRepository {
   List<String> get ticketCategoryNames => _ticketCatIds.keys.toList();
 
   @override
+  void clearCache() => _api.clearCache();
+
+  @override
   Future<AppSnapshot> load() async {
     final me = _api.currentUser;
     final myId = _myStaffId;
@@ -156,10 +214,28 @@ class ApiAppRepository implements AppRepository {
       _guard(_api.ticketCategories(), const <Json>[]),
     ]);
 
+    // Today's record, plus the requests that depend on it (its breaks, and my
+    // shift assignment when today has no shift). Chained here so they run
+    // alongside the main batch instead of as extra round trips after it.
+    final todayFuture = _guard(
+      myId == null ? Future.value(const <String, dynamic>{}) : _api.attendanceToday(),
+      const <String, dynamic>{},
+    );
+    final breaksFuture = todayFuture.then((today) {
+      final serverId = intOrNull(asMap(today['attendance'])?['id']);
+      return serverId == null ? Future.value(const <Json>[]) : _guard(_api.listBreaks(serverId), const <Json>[]);
+    });
+    final assignmentsFuture = todayFuture.then((today) {
+      final hasShift = str(asMap(today['shift'])?['name']).isNotEmpty;
+      return hasShift || myId == null
+          ? Future.value(const <Json>[])
+          : _guard(_api.staffShiftAssignments(myId), const <Json>[]);
+    });
+
     // ── main data batch ──
     final batchFuture = Future.wait([
       _guard(_allPages((p) => _api.listStaff(page: p, perPage: 100), pageSize: 100), const <Json>[]),
-      _guard(_api.holidays(year: now.year), const <Json>[]),
+      _guard(_holidayRows(now), const <Json>[]),
       _guard(
         _allPages(
           (p) => _api.listAttendance(
@@ -171,15 +247,21 @@ class ApiAppRepository implements AppRepository {
         ),
         const <Json>[],
       ),
-      _guard(
-        myId == null ? Future.value(const <String, dynamic>{}) : _api.attendanceToday(),
-        const <String, dynamic>{},
-      ),
+      todayFuture,
       _guard(_allPages((p) => _api.listLeaveRequests(page: p, perPage: 100), pageSize: 100), const <Json>[]),
       _guard(_allPages((p) => _api.listWfh(page: p)), const <Json>[]),
       _guard(_allPages((p) => _api.listCorrections(page: p)), const <Json>[]),
       _guard(_allPages((p) => _api.listAnnouncements(page: p)), const <Json>[]),
-      _guard(_allPages((p) => _api.listNotifications(page: p)), const <Json>[]),
+      // The whole history (up to 200), read ones included. If the request
+      // fails, keep the last list rather than showing it empty.
+      _allPages((p) => _api.listNotifications(page: p), maxPages: 10).then((rows) {
+        _lastNotifications = (user: me?.id, rows: rows);
+        return rows;
+      }).catchError((Object e) {
+        debugPrint('ApiAppRepository: notifications: $e');
+        final last = _lastNotifications;
+        return last != null && last.user == me?.id ? last.rows : const <Json>[];
+      }),
       _guard(_allPages((p) => _api.listDocuments(page: p)), const <Json>[]),
       _guard(_allPages((p) => _api.listExpenses(page: p)), const <Json>[]),
       _guard(_allPages((p) => _api.listMeetings(page: p)), const <Json>[]),
@@ -192,10 +274,11 @@ class ApiAppRepository implements AppRepository {
       ),
       _guard(_api.leaveBalances(year: now.year), const <Json>[]),
       _guard(
-        me?.isAdmin == true ? _allPages((p) => _api.listAssets(page: p)) : Future.value(const <Json>[]),
+        _managesAssets(me) ? _allPages((p) => _api.listAssets(page: p)) : Future.value(const <Json>[]),
         const <Json>[],
       ),
       _guard(myId == null ? Future.value(const <Json>[]) : _api.staffAssets(myId), const <Json>[]),
+      _guard<Json?>(myId == null ? Future.value(null) : _api.wfhBalance(year: now.year), null),
     ]);
 
     final lookups = await lookupsFuture;
@@ -221,8 +304,10 @@ class ApiAppRepository implements AppRepository {
     for (final j in shiftRows) {
       _shiftIds[str(j['name'])] = intOrNull(j['id']) ?? -1;
     }
+    _leaveTypeMax.clear();
     for (final j in leaveTypeRows) {
       _leaveTypeIds[str(j['name'])] = intOrNull(j['id']) ?? -1;
+      _leaveTypeMax[str(j['name'])] = numOrZero(j['max_days']);
     }
     for (final j in expenseCatRows) {
       _expenseCatIds[str(j['name'])] = intOrNull(j['id']) ?? -1;
@@ -248,11 +333,12 @@ class ApiAppRepository implements AppRepository {
     final balanceRows = batch[14] as List<Json>;
     final assetRows = batch[15] as List<Json>;
     final myAssetRows = batch[16] as List<Json>;
+    final wfhBalanceRow = batch[17] as Json?;
 
     // ── my shift name (from today's shift or my open shift assignment) ──
     String myShift = str(asMap(today['shift'])?['name']);
     if (myShift.isEmpty && myId != null) {
-      final assignments = await _guard(_api.staffShiftAssignments(myId), const <Json>[]);
+      final assignments = await assignmentsFuture;
       for (final a in assignments) {
         if (a['effective_to'] == null) {
           myShift = str(asMap(a['shift'])?['name']);
@@ -312,11 +398,8 @@ class ApiAppRepository implements AppRepository {
     ];
     final todayAtt = asMap(today['attendance']);
     if (todayAtt != null && todayAtt['id'] != null) {
-      final serverId = intOrNull(todayAtt['id']);
       final breaks = <AttendanceBreak>[
-        for (final b in await _guard(
-            serverId == null ? Future.value(const <Json>[]) : _api.listBreaks(serverId), const <Json>[]))
-          breakFromJson(b),
+        for (final b in await breaksFuture) breakFromJson(b),
       ];
       final active = asMap(todayAtt['active_break']);
       if (active != null && breaks.every((b) => b.end != null)) {
@@ -336,20 +419,12 @@ class ApiAppRepository implements AppRepository {
     final wfh = [for (final j in wfhRows) wfhFromJson(j)];
     final regs = [for (final j in correctionRows) correctionFromJson(j)];
     final expenses = [for (final j in expenseRows) expenseFromJson(j)];
-    final assets = me?.isAdmin == true
+    final assets = _managesAssets(me)
         ? [for (final j in assetRows) assetFromJson(j)]
         : [for (final j in myAssetRows) staffAssetFromJson(j, userIdFor(myRole))];
-    final tickets = [for (final j in ticketRows) ticketFromJson(j, currentUserId: me?.id.toString())];
+    final tickets = [for (final j in ticketRows) ticketFromJson(j, currentUserId: me?.id.toString(), myStaffId: myId?.toString())];
 
-    _balances = [
-      for (final j in balanceRows)
-        LeaveBalance(
-          type: str(asMap(j['leave_type'])?['name'], 'Leave'),
-          total: numOrZero(j['opening']) + numOrZero(j['accrued']),
-          used: numOrZero(j['used']),
-          pending: numOrZero(j['pending']),
-        ),
-    ];
+    _balances = _balancesFrom(balanceRows);
 
     // Seed the diffing state so the first save does the right thing.
     for (final a in attendance) {
@@ -375,7 +450,7 @@ class ApiAppRepository implements AppRepository {
       employees: employees,
       departments: [for (final j in deptRows) departmentFromJson(j)],
       branches: [for (final j in branchRows) branchFromJson(j)],
-      shifts: [for (final j in shiftRows) shiftFromJson(j)],
+      shifts: _mergeShifts([...shiftRows, asMap(today['shift']), for (final j in staffRows) asMap(j['shift'])]),
       holidays: [for (final j in holidayRows) holidayFromJson(j)],
       attendance: attendance,
       leaves: leaves,
@@ -392,7 +467,22 @@ class ApiAppRepository implements AppRepository {
       auditLogs: [for (final j in auditPage.items) auditFromJson(j)],
       leaveTypeNames: leaveTypeNames,
       leaveBalances: _balances,
+      wfhBalance: wfhBalanceRow == null ? null : _wfhFrom(wfhBalanceRow),
     );
+  }
+
+  /// Shift rows from `/shifts` plus any embedded in today's record or staff
+  /// rows, one per id. The embedded ones are read fresh (the `/shifts` list
+  /// is cached server-side), so they win when both are present.
+  List<Shift> _mergeShifts(List<Json?> rows) {
+    final byId = <String, Shift>{};
+    for (final j in rows) {
+      if (j == null || str(j['id']).isEmpty || str(j['start_time']).isEmpty) continue;
+      final s = shiftFromJson(j);
+      byId[s.id] = s;
+      _shiftIds[s.name] = intOrNull(j['id']) ?? -1;
+    }
+    return byId.values.toList();
   }
 
   @override
@@ -414,6 +504,25 @@ class ApiAppRepository implements AppRepository {
     );
   }
 
+  @override
+  Future<List<Attendance>> loadAttendanceFor(String employeeId, DateTime from, DateTime to) async {
+    final staffId = int.tryParse(employeeId);
+    if (staffId == null) return const [];
+    try {
+      final rows = await _allPages(
+        (p) => _api.listAttendance(staffId: staffId, from: ymd(from), to: ymd(to), page: p, perPage: 100),
+        pageSize: 100,
+      );
+      final list = [for (final j in rows) attendanceFromJson(j)];
+      for (final a in list) {
+        _attPhase.putIfAbsent(a.id, () => _phaseOf(a));
+      }
+      return list;
+    } on ApiException catch (e) {
+      throw RepoWriteException(e.message);
+    }
+  }
+
   Meeting _meeting(Json j) {
     final m = meetingFromJson(j);
     if (m.organizerId.isNotEmpty && !m.participantIds.contains(m.organizerId)) {
@@ -421,6 +530,9 @@ class ApiAppRepository implements AppRepository {
     }
     return m;
   }
+
+  /// Super Admin, HR Admin and Managers manage the company asset inventory.
+  static bool _managesAssets(AppUser? u) => u != null && (u.isAdmin || u.isManager);
 
   UserRole _roleFor(AppUser? u) {
     if (u == null) return UserRole.employee;
@@ -595,6 +707,123 @@ class ApiAppRepository implements AppRepository {
         _wfhStatus[r.id] = r.status;
       });
 
+  // ── Leave / WFH added by HR for an employee ──
+
+  @override
+  Map<String, double> get leaveQuotas => {
+        for (final e in _leaveTypeMax.entries)
+          if (e.value > 0) e.key: e.value,
+      };
+
+  /// `/leave/balances` rows (one per leave type): the allowance HR set
+  /// ("entitled", 0 when not set) and what is used / pending.
+  static List<LeaveBalance> _balancesFrom(List<Json> rows) => [
+        for (final j in rows)
+          LeaveBalance(
+            type: str(asMap(j['leave_type'])?['name'], 'Leave'),
+            total: j.containsKey('entitled') ? numOrZero(j['entitled']) : numOrZero(j['opening']) + numOrZero(j['accrued']),
+            used: numOrZero(j['used']),
+            pending: numOrZero(j['pending']),
+            limited: j['limited'] != false,
+          ),
+      ];
+
+  /// `/wfh/balance` -> the yearly WFH allowance.
+  static LeaveBalance _wfhFrom(Json j) => LeaveBalance(
+        type: 'Work from home',
+        total: numOrZero(j['allowed']),
+        used: numOrZero(j['used']),
+        pending: numOrZero(j['pending']),
+      );
+
+  static Allowances _allowancesFrom(Json j) => (
+        leave: _balancesFrom([for (final r in asList(j['leave'])) r]),
+        wfh: _wfhFrom(asMap(j['wfh']) ?? const {}),
+      );
+
+  @override
+  Future<Allowances?> loadBalancesFor(String employeeId) async {
+    final staffId = int.tryParse(employeeId);
+    if (staffId == null) return null;
+    final year = DateTime.now().year;
+    try {
+      final r = await Future.wait([
+        _api.leaveBalances(year: year, staffId: staffId),
+        _api.wfhBalance(year: year, staffId: staffId).then((j) => [j]),
+      ]);
+      return (leave: _balancesFrom(r[0]), wfh: _wfhFrom(r[1].first));
+    } catch (e) {
+      debugPrint('ApiAppRepository.loadBalancesFor: $e');
+      return null;
+    }
+  }
+
+  @override
+  Future<Allowances?> saveAllowances(String employeeId, {required Map<String, double> leave, required double wfhDays}) =>
+      _run('saveAllowances', () async {
+        final res = await _api.setStaffAllowances(
+          _staffIdOf(employeeId),
+          year: DateTime.now().year,
+          leave: {
+            for (final e in leave.entries)
+              if (_leaveTypeIds[e.key] != null) _leaveTypeIds[e.key]!: e.value,
+          },
+          wfhDays: wfhDays,
+        );
+        return _allowancesFrom(res);
+      });
+
+  @override
+  Future<String> applyDefaultAllowances({double? wfhDays}) => _run('applyDefaultAllowances', () async {
+        final res = await _api.applyDefaultAllowances(year: DateTime.now().year, wfhDays: wfhDays);
+        return res.message;
+      });
+
+  int _staffIdOf(String employeeId) {
+    final id = _idOf(_newStaffIds, employeeId);
+    if (id == null) throw ApiException('This employee is not saved on the server yet.');
+    return id;
+  }
+
+  @override
+  Future<LeaveRequest> addLeaveFor(String employeeId,
+          {required String type, required DateTime from, required DateTime to, bool halfDay = false, String reason = ''}) =>
+      _run('addLeaveFor', () async {
+        final typeId = _leaveTypeIds[type];
+        if (typeId == null) throw ApiException('Unknown leave type "$type". Pull to refresh and try again.');
+        final res = await _api.addStaffLeave(_staffIdOf(employeeId),
+            leaveTypeId: typeId, fromDate: ymd(from), toDate: ymd(to), partialDay: halfDay, reason: reason);
+        final r = leaveFromJson(res);
+        _leaveStatus[r.id] = r.status;
+        return r;
+      });
+
+  @override
+  Future<WFHRequest> addWfhFor(String employeeId, {required DateTime from, required DateTime to, String reason = ''}) =>
+      _run('addWfhFor', () async {
+        final res = await _api.addStaffWfh(_staffIdOf(employeeId), fromDate: ymd(from), toDate: ymd(to), reason: reason);
+        final r = wfhFromJson(res);
+        _wfhStatus[r.id] = r.status;
+        return r;
+      });
+
+  @override
+  Future<void> cancelLeaveFor(LeaveRequest r) => _run('cancelLeaveFor', () async {
+        final sid = _idOf(_leaveIds, r.id);
+        if (sid == null) throw ApiException('This leave is not saved on the server yet.');
+        await _api.cancelStaffLeave(_staffIdOf(r.employeeId), sid);
+        _leaveStatus[r.id] = RequestStatus.rejected;
+      });
+
+  @override
+  Future<WFHRequest> cancelWfhFor(WFHRequest r) => _run('cancelWfhFor', () async {
+        final sid = _idOf(_wfhIds, r.id);
+        if (sid == null) throw ApiException('This work from home is not saved on the server yet.');
+        final updated = wfhFromJson(await _api.cancelStaffWfh(_staffIdOf(r.employeeId), sid));
+        _wfhStatus[r.id] = updated.status;
+        return updated;
+      });
+
   @override
   Future<void> saveRegularization(RegularizationRequest r) =>
       _run('saveRegularization', () async {
@@ -604,8 +833,8 @@ class ApiAppRepository implements AppRepository {
           final res = await _api.createCorrection(
             workDate: ymd(r.date),
             reason: r.reason,
-            checkInAt: r.requestedIn.toUtc().toIso8601String(),
-            checkOutAt: r.requestedOut.toUtc().toIso8601String(),
+            checkInAt: r.requestedIn?.toUtc().toIso8601String(),
+            checkOutAt: r.requestedOut?.toUtc().toIso8601String(),
           );
           sid = intOrNull(res['id']);
           if (sid != null) _regIds[r.id] = sid;
@@ -872,9 +1101,12 @@ class ApiAppRepository implements AppRepository {
             name: a.name,
             category: a.type,
             serialNumber: a.serial.isEmpty ? null : a.serial,
+            imageBytes: a.imageBytes,
+            imageName: a.imageName,
           );
           final newId = intOrNull(res['id']);
           if (newId != null) _assetIds[a.id] = newId;
+          a.hasImage = boolOf(res['has_image']) || a.imageBytes != null;
         } else {
           await _api.updateAsset(id, {
             'name': a.name,
@@ -889,6 +1121,17 @@ class ApiAppRepository implements AppRepository {
           });
         }
       });
+
+  @override
+  Future<Uint8List?> loadAssetImage(Asset a) async {
+    final id = _idOf(_assetIds, a.id);
+    if (id == null) return null;
+    try {
+      return await _api.assetImage(id);
+    } on ApiException catch (e) {
+      throw RepoWriteException(e.message);
+    }
+  }
 
   @override
   Future<void> assignAsset(Asset a, String? employeeId) =>
@@ -921,6 +1164,24 @@ class ApiAppRepository implements AppRepository {
   Future<void> replyTicket(Ticket t, String text) => _run('replyTicket', () async {
         final id = _idOf(_ticketIds, t.id);
         if (id != null) await _api.commentOnTicket(id, text);
+      });
+
+  @override
+  Future<void> setTicketStatus(Ticket t, String status) => _run('setTicketStatus', () async {
+        final id = _idOf(_ticketIds, t.id);
+        if (id == null) return;
+        if (status == 'Closed') {
+          await _api.closeTicket(id);
+          return;
+        }
+        final api = switch (status) {
+          'In Progress' => 'in_progress',
+          'Waiting on you' => 'waiting_for_employee',
+          'Resolved' => 'resolved',
+          'Assigned' => 'assigned',
+          _ => null,
+        };
+        if (api != null) await _api.changeTicketStatus(id, api);
       });
 
   @override

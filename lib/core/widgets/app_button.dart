@@ -27,7 +27,7 @@ class AppButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fg = switch (type) {
-      AppButtonType.primary => Colors.white,
+      AppButtonType.primary => AppColors.onNavy,
       AppButtonType.destructive => Colors.white,
       AppButtonType.secondary => AppColors.navy,
       AppButtonType.text => AppColors.teal,
@@ -54,7 +54,7 @@ class AppButton extends StatelessWidget {
       case AppButtonType.primary:
         button = FilledButton(
           onPressed: handler,
-          style: FilledButton.styleFrom(backgroundColor: AppColors.navy, foregroundColor: Colors.white, minimumSize: size, padding: pad, shape: shape),
+          style: FilledButton.styleFrom(backgroundColor: AppColors.navy, foregroundColor: AppColors.onNavy, minimumSize: size, padding: pad, shape: shape),
           child: content,
         );
       case AppButtonType.destructive:
@@ -67,7 +67,7 @@ class AppButton extends StatelessWidget {
         button = OutlinedButton(
           onPressed: handler,
           style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.navy, minimumSize: size, padding: pad, shape: shape, side: const BorderSide(color: AppColors.border), backgroundColor: Colors.white),
+              foregroundColor: AppColors.navy, minimumSize: size, padding: pad, shape: shape, side: BorderSide(color: AppColors.border), backgroundColor: AppColors.card),
           child: content,
         );
       case AppButtonType.text:

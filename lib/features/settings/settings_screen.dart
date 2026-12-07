@@ -1,5 +1,6 @@
 import 'package:office_management/core/common.dart';
 import '../../data/api/office_api_client.dart' hide Json;
+import '../../data/notify/checkout_reminder.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -107,7 +108,7 @@ class SettingsScreen extends StatelessWidget {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(me.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
-                    Text(me.email, style: const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                    Text(me.email, style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
                     const SizedBox(height: 6),
                     StatusBadge(label: (app.role ?? UserRole.employee).label, color: AppColors.teal),
                   ]),
@@ -120,60 +121,43 @@ class SettingsScreen extends StatelessWidget {
               const Divider(),
               _switch('Email alerts', 'Daily summary and important updates', auth.emailAlerts, (v) => auth.update(() => auth.emailAlerts = v)),
               const Divider(),
-              _switch('Attendance reminders', 'Remind me to check in and out', auth.attendanceReminders, (v) => auth.update(() => auth.attendanceReminders = v)),
+              _switch('Check-out reminder', 'Remind me to check out at the end of my shift', auth.attendanceReminders, (v) => auth.update(() => auth.attendanceReminders = v)),
+              if (auth.attendanceReminders) ...[
+                const Divider(),
+                _CheckOutReminderOptions(auth: auth),
+              ],
             ]),
             _section('Security', [
               // Biometric lock / two-factor switches were removed: they were not
               // implemented, and a security toggle that does nothing misleads users.
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.lock_outline, color: AppColors.teal),
+                leading: Icon(Icons.lock_outline, color: AppColors.teal),
                 title: const Text('Change password', style: TextStyle(fontWeight: FontWeight.w600)),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _changePassword(context),
               ),
             ]),
             _section('Preferences', [
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: AppDropdown<String>(
-                  label: 'Language',
-                  items: const ['English', 'Hindi', 'Bengali'],
-                  value: auth.language,
-                  onChanged: (v) => auth.update(() => auth.language = v ?? 'English'),
-                ),
-              ),
+              _switch('Dark mode', 'Dark colours for this app on this phone', auth.darkMode, (v) => auth.update(() => auth.darkMode = v)),
               const Divider(),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Text size', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 8),
-                  SegmentedButton<double>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: 0.9, label: Text('Small')),
-                      ButtonSegment(value: 1.0, label: Text('Normal')),
-                      ButtonSegment(value: 1.15, label: Text('Large')),
-                    ],
-                    selected: {auth.textScale},
-                    onSelectionChanged: (s) => auth.update(() => auth.textScale = s.first),
-                  ),
-                ]),
+                child: TextSizePicker(auth: auth),
               ),
             ]),
             _section('About', [
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.info_outline, color: AppColors.teal),
-                title: Text(auth.isApiMode ? 'OfficeHub' : 'OfficeHub demo'),
+                leading: Icon(Icons.info_outline, color: AppColors.teal),
+                title: Text(auth.isApiMode ? 'HRM Matainja' : 'HRM Matainja demo'),
                 subtitle: Text(auth.isApiMode ? 'Version 1.0.0' : 'Version 1.0.0 - static demo data'),
               ),
               if (app.role == UserRole.employee) ...[
                 const Divider(),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.help_outline, color: AppColors.teal),
+                  leading: Icon(Icons.help_outline, color: AppColors.teal),
                   title: const Text('Help & support', style: TextStyle(fontWeight: FontWeight.w600)),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => context.go('/employee/help'),
@@ -185,5 +169,99 @@ class SettingsScreen extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+/// Settings > Check-out reminder: the type and its minutes (10 / 20 / 30).
+/// Times come from [checkOutReminderSlots]: Default = 10 min before shift
+/// end, then 20, 30, 10 ... min apart (up to 2 h); Custom = the chosen minutes before shift
+/// end, then every that many minutes after it (up to 2 h).
+class _CheckOutReminderOptions extends StatelessWidget {
+  const _CheckOutReminderOptions({required this.auth});
+
+  final AuthController auth;
+
+  @override
+  Widget build(BuildContext context) {
+    final custom = auth.checkOutReminderCustom;
+    final minutes = checkOutReminderChoices.contains(auth.checkOutReminderMinutes) ? auth.checkOutReminderMinutes : checkOutReminderChoices.first;
+    final app = context.watch<AppController>();
+    final s = app.shiftFor(app.me.id);
+    final end = DateTime(2000, 1, 1, s.endHour, s.endMinute);
+    final slots = checkOutReminderSlots(end, custom: custom, minutes: minutes);
+    final times = slots.map((x) => Fmt.time(x.at)).toList();
+    final summary = custom
+        ? 'At ${times.first} ($minutes min before your shift ends at ${Fmt.time(end)}), then every $minutes min '
+            '(${times[1]}, ${times[2]} ... ${times.last}) until you check out.'
+        : 'At ${times.join(', ')}: 10 min before your shift ends at ${Fmt.time(end)}, then 20, 30 '
+            'and 10 min apart for 2 hours, until you check out.';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Reminder type', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: false, label: Text('Default'), icon: Icon(Icons.repeat, size: 18)),
+            ButtonSegment(value: true, label: Text('Custom'), icon: Icon(Icons.tune, size: 18)),
+          ],
+          selected: {custom},
+          onSelectionChanged: (s) => auth.update(() => auth.checkOutReminderCustom = s.first),
+        ),
+        if (custom) ...[
+          const SizedBox(height: 14),
+          const Text('Remind me every', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          AppFilterChips<int>(
+            options: checkOutReminderChoices,
+            selected: minutes,
+            labelOf: (m) => '$m min',
+            onSelected: (m) => auth.update(() => auth.checkOutReminderMinutes = m),
+          ),
+        ],
+        const SizedBox(height: 10),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.notifications_active_outlined, size: 16, color: AppColors.teal),
+          const SizedBox(width: 6),
+          Expanded(child: Text(summary, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary))),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// "Text size" label and Small / Normal / Large on one row (both settings
+/// pages). The label shrinks first if the row is tight.
+class TextSizePicker extends StatelessWidget {
+  const TextSizePicker({super.key, required this.auth});
+
+  final AuthController auth;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(children: [
+      const Expanded(
+        child: Text('Text size', style: TextStyle(fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
+      ),
+      const SizedBox(width: 12),
+      SegmentedButton<double>(
+        showSelectedIcon: false,
+        style: SegmentedButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+        segments: const [
+          ButtonSegment(value: 0.9, label: Text('Small')),
+          ButtonSegment(value: 1.0, label: Text('Normal')),
+          ButtonSegment(value: 1.15, label: Text('Large')),
+        ],
+        selected: {auth.textScale},
+        onSelectionChanged: (s) => auth.update(() => auth.textScale = s.first),
+      ),
+    ]);
   }
 }

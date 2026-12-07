@@ -66,6 +66,138 @@ API contract details live in `FLUTTER_API_GUIDE.md` (outside this repo).
   shown on the attendance board, attendance details and the employee profile's
   Attendance tab (`features/attendance/punch_location_view.dart`).
 
+## Leave / WFH added by HR
+
+- HR / Super Admin add or cancel leave and WFH for an employee from the
+  profile's Leave tab (`features/leave/staff_leave_wfh_sheets.dart`,
+  `AppController.addLeaveFor` / `addWfhFor` / `cancelLeaveFor` /
+  `cancelWfhFor`). Saved as already approved via `POST /staff/{id}/leave`,
+  `/staff/{id}/wfh` (+ `/{leaveId|wfhId}/cancel`). Backend:
+  `Api\V1\StaffLeaveWfhController`, rules in `LeaveService` / `WfhService`,
+  shared with the web panel's "Add leave" / "Add WFH".
+- WFH starts today or later; cancelling WFH already under way ends it
+  yesterday. Cancelled leave gives the days back.
+
+## Leave / WFH allowances (yearly, per employee)
+
+- HR / Super Admin set each employee's yearly allowance: days per paid
+  leave type + WFH days (app: profile > Leave > Set allowance; web panel:
+  employee page "Leave & WFH allowance"; API `PUT /staff/{id}/allowances`).
+  "Give everyone the default allowance" (`POST /allowances/defaults`) fills
+  only missing ones with each type's "Max days / year" + the WFH days given.
+- Nothing is allowed until set (0 days). Unpaid types (Loss of Pay) have no
+  limit. Leave allowance = `leave_balances.opening + accrued`; WFH =
+  `wfh_allowances.days`. WFH days counted = Mon-Fri minus the company WFH
+  weekday; pending and approved both use the allowance.
+- Backend: `AllowanceService` (summaries, `ensureLeaveAvailable` /
+  `ensureWfhAvailable`), enforced on employee requests and on HR's
+  add-leave / add-WFH. `GET /leave/balances` returns every type with
+  `entitled` / `limited` / `available`; `GET /wfh/balance`.
+- App: `AppController.balancesFor` / `wfhBalanceFor` (server numbers; local
+  only in mock mode), `leaveBlockedReason` / `wfhBlockedReason`. At 0 left
+  the Apply / Request buttons only show a message (`openApplyLeave`,
+  `openApplyWfh` in `features/leave/allowance_widgets.dart`).
+- Leave is counted in working days: Mon - Fri that are not holidays
+  (server `LeaveService::workingDays` / `holidayDates`, company-wide or the
+  staff's branch; app `AppController.leaveDaysBetween`,
+  `RequestDates.workingDaysExcept`, `LeaveRequest.totalDays` from the
+  server). WFH = the same minus the company WFH weekday
+  (`AllowanceService::wfhDays`, `AppController.wfhCountedDays`).
+
+## Holidays
+
+- HR / Super Admin add them (app `/admin/holidays`, web panel incl. CSV
+  import). Everyone sees them: `/employee/holidays`, `/manager/holidays`
+  (`HolidaysScreen(manage: false)`), "Upcoming holidays" on the Leave and
+  WFH screens, the company calendar.
+- Never taken from leave or WFH. A holiday with no punch shows as
+  `AttendanceStatus.holiday`, not absent (`AppController.statusOn`,
+  attendance board); payroll already pays them.
+
+## Regularization (attendance corrections)
+
+- Approving a correction re-evaluates the day like a punch, both server-side
+  (`AttendanceService::applyCorrection`: shift, wfh/late/present, late /
+  worked / overtime minutes) and locally (`AppController.punchStatus`). Keep
+  the two rules in sync. One pending request per staff per date.
+- A past record with no check-out is a missed check-out
+  (`Attendance.missedCheckOut`), worked = 0; only a session open < 16 h
+  counts live.
+
+## Shifts
+
+- A person's shift comes from their dated shift assignment. `GET /staff`
+  and `/staff/{id}` embed today's shift as `shift` (backend
+  `Staff::currentShiftAssignment`); `/attendance/today` has the user's own.
+- `AppController.shiftOf` matches by name; anyone unassigned gets the
+  shift most employees are on. Never pick `shifts.first` (`/shifts` is
+  ordered newest first) or a hard-coded time.
+
+## Helpdesk routing
+
+- The ticket category decides who handles it: "Manager" -> the raiser's
+  reporting manager (HR if they have none), "Super Admin" -> Super Admins
+  only, anything else ("HR", "IT Support", ...) -> HR Admins + Super Admin.
+  Super Admin sees every ticket. Backend: `Ticket::audienceFor`,
+  `scopeVisibleTo`, `isHandledBy`, `handlerIds` (also used for notifications);
+  app: `AppController.ticketAudienceOf`. Keep the two in sync.
+- Manager / HR / Admin get `/manager/helpdesk`, `/admin/helpdesk`
+  (`HelpdeskScreen(manage: true)`): Inbox (reply, start, ask employee,
+  resolve, close) + My tickets. A support reply moves Open -> In Progress;
+  the raiser replying moves Waiting on you -> In Progress; the raiser can
+  close a resolved ticket.
+
+## Phone notifications (no Firebase / push service)
+
+- Backend: `app/Services/NotificationEvents.php` (model events: who is told
+  about what, for API and web panel alike) and `NotificationService`
+  (creates `notifications` rows, never notifies the actor; muted in
+  console/seeders and via `NotificationService::muted`).
+- App: `lib/data/notify/phone_notifications.dart` polls `GET /notifications`
+  and shows rows newer than the last seen id (SharedPreferences) with
+  `flutter_local_notifications`. Closed app: WorkManager task every 15 min
+  (Android minimum; Doze / MIUI battery saver can delay it). Open app:
+  every minute + on resume, shown as an in-app banner. First check after
+  sign-in only sets the baseline. Background needs "Remember me" (saved
+  token). Taps open `routeForNotification`
+  (`lib/core/notifications/notification_routes.dart`).
+- Check-out reminder (`lib/data/notify/checkout_reminder.dart`): scheduled
+  on the phone (no server) while checked in without a check-out
+  (`AppController.checkOutReminderAt` = shift end). Settings > Check-out
+  reminder (`AuthController.attendanceReminders` on/off,
+  `checkOutReminderCustom`, `checkOutReminderMinutes`): Default = 10 min
+  before shift end, then gaps of 20, 30, 10, 20, 30 ... min for up to 2 h
+  (6:00 end -> 5:50, 6:10, 6:40, 6:50, 7:10, 7:40, 7:50); Custom N (10 / 20 / 30) = N min before shift end,
+  then every N min after it for up to 2 h (`checkOutReminderSlots`). Rings on
+  its own channel `officehub_checkout_alarm` (alarm volume, 3 s two-tone
+  `res/raw/checkout_alarm.wav`, kept in release by `res/raw/keep.xml`, plus
+  3 s vibration). A channel's sound is fixed once created: to change the
+  sound, rename the file and use a new channel id. Cancelled on check-out / sign-out / off. Inexact alarms (no exact-alarm
+  permission), so it can arrive a few minutes late; the
+  `ScheduledNotification*Receiver`s in the manifest restore it after a
+  reboot. Works in mock mode too.
+- Android channel `officehub_alerts` is created in `MainActivity.kt`;
+  status-bar icon `res/drawable/ic_stat_notification.xml`. Core library
+  desugaring is on for flutter_local_notifications (needs AGP >= 8.6).
+
+## Dark mode
+
+- Settings > Dark mode for every role (`SettingsScreen` Preferences,
+  `AdminSettingsScreen` Appearance); light by default; saved on the phone
+  (`AuthController.darkMode`, key `pref.darkMode`, read in `main.dart`
+  before the first frame).
+- `AppColors` tokens are **getters** with a light and a dark value
+  (`AppColors.isDark`), so never use them inside `const` widgets or as
+  default parameter values (use `Color? x` + `x ?? AppColors.y`). Use
+  `AppColors.card` / `background` / `surfaceMuted` / `muted` instead of
+  `Colors.white` or grey hex values for surfaces; white is fine as text on
+  coloured buttons. `AppColors.navy` is white in dark mode: text / icons on
+  a navy background use `AppColors.onNavy` (never `Colors.white`);
+  snackbars use `AppColors.snackBar`.
+- Switching rebuilds every element in place (`_onDarkModeChanged` in
+  `app.dart`), keeping the current screen and its state;
+  `AppTheme.current()` builds the theme for the current mode.
+
 ## Known gaps vs the API
 
 - No payslip endpoint → payslips list is always empty in API mode.
@@ -75,6 +207,24 @@ API contract details live in `FLUTTER_API_GUIDE.md` (outside this repo).
 - Leave/WFH statuses `withdrawn`/`cancelled` collapse to `rejected` (the app
   enum has only pending/approved/rejected); original text kept in
   `reviewerNote`.
+
+## Asset photos & permissions
+
+- Add asset takes a photo with the in-app camera
+  (`features/assets/camera_capture_screen.dart`, `camera` package) — the
+  system camera app (image_picker) crashes after capture on Xiaomi/MIUI and
+  returns nothing; image_picker is only the fallback. Gallery uses
+  `image_picker`.
+  `lib/core/utils/media_permission.dart` explains, asks for the permission,
+  and offers "Open Settings" when it is blocked.
+- Android: `CAMERA` is declared (camera not required to install). The gallery
+  uses the system photo picker, so no media permission (READ_MEDIA_* stay
+  removed for Play policy).
+- iOS: `NSCameraUsageDescription` / `NSPhotoLibraryUsageDescription` are in
+  `Info.plist`. When an `ios/Podfile` exists, `permission_handler` needs
+  `PERMISSION_CAMERA=1`, `PERMISSION_PHOTOS=1` (and `PERMISSION_LOCATION=1`)
+  in `GCC_PREPROCESSOR_DEFINITIONS` in `post_install`, or it reports them
+  as denied.
 
 ## Verify
 
@@ -89,7 +239,21 @@ API contract details live in `FLUTTER_API_GUIDE.md` (outside this repo).
   the last upload), then `flutter build appbundle --release` and upload
   `build/app/outputs/bundle/release/app-release.aab`.
 - Signed with the upload key from `android/key.properties` (git-ignored).
+- To share an APK directly (outside Play), run
+  `.\tool\build_release_apk.ps1` (bumps `+N`, builds a release APK, copies
+  it to `build/hrm_matainja_<version>.apk`; ~16.5 MB: arm64 + armeabi-v7a
+  only, native libs compressed via `useLegacyPackaging`, x86 excluded from
+  release in `build.gradle.kts`, Dart symbols in `build/symbols/<version>`;
+  Android 7.0 / API 24+). It installs as an update without uninstalling only
+  if signed with the same release key and `+N` is not lower than the
+  installed one. A copy installed from Play is signed by Google's app signing
+  key, so a sideloaded APK can't update it (and vice versa). Never share `app-debug.apk` from
+  `flutter run`: it only has `libflutter.so` for the connected device's ABI,
+  so it fails to install or crashes on 32-bit phones (common on Android 9).
 - Launcher icon: adaptive vector in `res/drawable/ic_launcher_foreground.xml`
   + PNGs; Play listing icon in `store/play_store_icon_512.png`.
-- Payslips and QR scan are demo-only and hidden in the live app
+- Payslips are demo-only and hidden in the live app
   (`NavConfig.demoOnlyPaths`, employee home quick actions).
+- QR attendance is switched off everywhere (`FeatureFlags.qrAttendance` in
+  `lib/core/feature_flags.dart`): entry points hidden, route redirects to
+  the Attendance tab. Flip the flag to bring it back.

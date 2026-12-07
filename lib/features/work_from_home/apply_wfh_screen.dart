@@ -1,4 +1,5 @@
 import 'package:office_management/core/common.dart';
+import 'package:office_management/features/leave/allowance_widgets.dart';
 
 class ApplyWfhScreen extends StatefulWidget {
   const ApplyWfhScreen({super.key});
@@ -10,8 +11,7 @@ class ApplyWfhScreen extends StatefulWidget {
 class _ApplyWfhScreenState extends State<ApplyWfhScreen> {
   final _formKey = GlobalKey<FormState>();
   final _reason = TextEditingController();
-  DateTime? _from;
-  DateTime? _to;
+  RequestDates _dates = const RequestDates(RequestSpan.single, null, null);
   bool _busy = false;
 
   @override
@@ -22,10 +22,10 @@ class _ApplyWfhScreenState extends State<ApplyWfhScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    final from = _from!;
-    final to = _to ?? from;
-    if (to.isBefore(from)) {
-      showAppSnack(context, 'End date cannot be before the start date.', error: true);
+    final from = _dates.from!;
+    final to = _dates.to ?? from;
+    if (_dates.workingDaysExcept(context.read<AppController>().holidayDates) == 0) {
+      showAppSnack(context, 'Pick at least one working day (weekends and holidays are not counted).', error: true);
       return;
     }
     final app = context.read<AppController>();
@@ -50,8 +50,21 @@ class _ApplyWfhScreenState extends State<ApplyWfhScreen> {
       maxWidth: 720,
       builder: (context) {
         final app = context.watch<AppController>();
-        final used = app.wfhUsedThisMonth(app.me.id);
+        final balance = app.wfhBalanceFor(app.me.id);
+        final blocked = app.wfhBlockedReason;
         final today = dateOnly(DateTime.now());
+        String n(double v) => v % 1 == 0 ? v.toInt().toString() : v.toString();
+        if (blocked != null) {
+          // Nothing left of the allowance: only the message, no form.
+          return AppCard(
+            padding: const EdgeInsets.all(20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              AllowanceNotice(blocked),
+              const Gap(16),
+              AppButton(label: 'Back', type: AppButtonType.secondary, expand: true, onPressed: () => context.pop()),
+            ]),
+          );
+        }
         return AppCard(
           padding: const EdgeInsets.all(20),
           child: Form(
@@ -63,38 +76,25 @@ class _ApplyWfhScreenState extends State<ApplyWfhScreen> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(color: AppColors.info.withValues(alpha:0.08), borderRadius: BorderRadius.circular(10)),
                   child: Row(children: [
-                    const Icon(Icons.info_outline, size: 18, color: AppColors.info),
+                    Icon(Icons.info_outline, size: 18, color: AppColors.info),
                     const SizedBox(width: 8),
-                    Expanded(child: Text('${used.toInt()} of ${AppController.wfhMonthlyQuota.toInt()} WFH days used this month.', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                    Expanded(
+                      child: Text(
+                        balance == null
+                            ? 'Your work from home balance will be checked when you submit.'
+                            : '${n(balance.remaining)} of ${n(balance.total)} work from home days left in ${today.year}. Wednesdays are not counted.',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                    ),
                   ]),
                 ),
                 const Gap(18),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: DateSelector(
-                        label: 'From',
-                        value: _from,
-                        firstDate: today,
-                        lastDate: DateTime(today.year + 1, 12, 31),
-                        onChanged: (d) => setState(() {
-                          _from = d;
-                          if (_to != null && _to!.isBefore(d)) _to = d;
-                        }),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: DateSelector(
-                        label: 'To',
-                        value: _to,
-                        firstDate: _from ?? today,
-                        lastDate: DateTime(today.year + 1, 12, 31),
-                        onChanged: (d) => setState(() => _to = d),
-                      ),
-                    ),
-                  ],
+                RequestDurationField(
+                  value: _dates,
+                  holidays: context.read<AppController>().holidayDates,
+                  firstDate: today,
+                  lastDate: DateTime(today.year + 1, 12, 31),
+                  onChanged: (v) => setState(() => _dates = v),
                 ),
                 const Gap(16),
                 AppTextField(

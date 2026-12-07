@@ -5,16 +5,16 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 
 class SimpleBarChart extends StatelessWidget {
-  const SimpleBarChart({
+  SimpleBarChart({
     super.key,
     required this.values,
     required this.labels,
-    this.color = AppColors.teal,
+    Color? color,
     this.maxValue,
     this.height = 180,
     this.valueLabel,
     this.colors,
-  });
+  }) : color = color ?? AppColors.teal;
 
   final List<double> values;
   final List<String> labels;
@@ -42,7 +42,7 @@ class SimpleBarChart extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     Text(valueLabel != null ? valueLabel!(values[i]) : values[i].toStringAsFixed(values[i] % 1 == 0 ? 0 : 1),
-                        maxLines: 1, style: const TextStyle(fontSize: 10.5, color: AppColors.textSecondary, fontWeight: FontWeight.w600)),
+                        maxLines: 1, style: TextStyle(fontSize: 10.5, color: AppColors.textSecondary, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 4),
                     TweenAnimationBuilder<double>(
                       tween: Tween(begin: 0, end: (values[i] / safeMax).clamp(0.0, 1.0).toDouble()),
@@ -59,7 +59,7 @@ class SimpleBarChart extends StatelessWidget {
                     const SizedBox(height: 6),
                     SizedBox(
                       height: 14,
-                      child: Text(labels[i], maxLines: 1, overflow: TextOverflow.clip, textAlign: TextAlign.center, style: const TextStyle(fontSize: 10.5, color: AppColors.textSecondary)),
+                      child: Text(labels[i], maxLines: 1, overflow: TextOverflow.clip, textAlign: TextAlign.center, style: TextStyle(fontSize: 10.5, color: AppColors.textSecondary)),
                     ),
                   ],
                 ),
@@ -100,7 +100,7 @@ class DonutChart extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(centerValue, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-                  Text(centerLabel, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  Text(centerLabel, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                 ],
               ),
             ),
@@ -116,7 +116,7 @@ class DonutChart extends StatelessWidget {
               Row(mainAxisSize: MainAxisSize.min, children: [
                 Container(width: 10, height: 10, decoration: BoxDecoration(color: s.color, shape: BoxShape.circle)),
                 const SizedBox(width: 6),
-                Text('${s.label} ${s.value.toInt()}', style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                Text('${s.label} ${s.value.toInt()}', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
               ]),
           ],
         ),
@@ -157,7 +157,7 @@ class _DonutPainter extends CustomPainter {
 }
 
 class SimpleLineChart extends StatelessWidget {
-  const SimpleLineChart({super.key, required this.values, required this.labels, this.color = AppColors.teal, this.minY = 0, this.maxY = 100, this.height = 180, this.suffix = '%'});
+  SimpleLineChart({super.key, required this.values, required this.labels, Color? color, this.minY = 0, this.maxY = 100, this.height = 180, this.suffix = '%'}) : color = color ?? AppColors.teal;
   final List<double> values;
   final List<String> labels;
   final Color color;
@@ -179,7 +179,7 @@ class SimpleLineChart extends StatelessWidget {
         Row(
           children: [
             for (final l in labels)
-              Expanded(child: Text(l, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.clip, style: const TextStyle(fontSize: 10.5, color: AppColors.textSecondary))),
+              Expanded(child: Text(l, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.clip, style: TextStyle(fontSize: 10.5, color: AppColors.textSecondary))),
           ],
         ),
       ],
@@ -207,7 +207,7 @@ class _LinePainter extends CustomPainter {
       canvas.drawLine(Offset(leftPad, y), Offset(size.width, y), grid);
       final v = minY + (maxY - minY) * i / 4;
       final tp = TextPainter(
-        text: TextSpan(text: '${v.toStringAsFixed(0)}$suffix', style: const TextStyle(fontSize: 9.5, color: AppColors.textSecondary)),
+        text: TextSpan(text: '${v.toStringAsFixed(0)}$suffix', style: TextStyle(fontSize: 9.5, color: AppColors.textSecondary)),
         textDirection: TextDirection.ltr,
       )..layout();
       tp.paint(canvas, Offset(0, (y - tp.height / 2).clamp(0.0, size.height - tp.height).toDouble()));
@@ -249,7 +249,7 @@ class _LinePainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
     final dot = Paint()..color = color;
-    final ring = Paint()..color = Colors.white;
+    final ring = Paint()..color = AppColors.card;
     for (var i = 0; i < n; i++) {
       canvas.drawCircle(pt(i), 4.5, ring);
       canvas.drawCircle(pt(i), 3, dot);
@@ -262,7 +262,7 @@ class _LinePainter extends CustomPainter {
 
 /// Horizontal progress bar with label (used for leave balances etc.).
 class LabeledProgress extends StatelessWidget {
-  const LabeledProgress({super.key, required this.value, this.color = AppColors.teal, this.height = 8});
+  LabeledProgress({super.key, required this.value, Color? color, this.height = 8}) : color = color ?? AppColors.teal;
   final double value; // 0..1
   final Color color;
   final double height;

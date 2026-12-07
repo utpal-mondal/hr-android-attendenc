@@ -45,7 +45,7 @@ class AppCard extends StatelessWidget {
 }
 
 class StatCard extends StatelessWidget {
-  const StatCard({super.key, required this.label, required this.value, required this.icon, this.color = AppColors.teal, this.subtitle, this.onTap});
+  StatCard({super.key, required this.label, required this.value, required this.icon, Color? color, this.subtitle, this.onTap}) : color = color ?? AppColors.teal;
   final String label;
   final String value;
   final IconData icon;
@@ -72,7 +72,7 @@ class StatCard extends StatelessWidget {
               children: [
                 Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, height: 1.1)),
                 const SizedBox(height: 2),
-                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                 if (subtitle != null)
                   Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: color, fontWeight: FontWeight.w600)),
               ],
@@ -104,7 +104,7 @@ class SectionHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
-                if (subtitle != null) Text(subtitle!, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                if (subtitle != null) Text(subtitle!, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
               ],
             ),
           ),
@@ -152,12 +152,18 @@ class AvatarWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final parts = name.trim().split(RegExp(r'\s+'));
     final initials = parts.length == 1 ? parts.first.substring(0, 1) : parts.first.substring(0, 1) + parts.last.substring(0, 1);
-    final color = AppColors.avatarPalette[name.codeUnits.fold<int>(0, (a, b) => a + b) % AppColors.avatarPalette.length];
+    var color = AppColors.avatarPalette[name.codeUnits.fold<int>(0, (a, b) => a + b) % AppColors.avatarPalette.length];
+    // Dark mode: the palette is too dark to read on a dark card, so keep the
+    // person's hue but make it light and vivid, on a stronger circle.
+    if (AppColors.isDark) {
+      final hsl = HSLColor.fromColor(color);
+      color = hsl.withLightness(0.74).withSaturation((hsl.saturation + 0.15).clamp(0.0, 0.85)).toColor();
+    }
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: BoxDecoration(color: color.withValues(alpha:0.14), shape: BoxShape.circle),
+      decoration: BoxDecoration(color: color.withValues(alpha: AppColors.isDark ? 0.24 : 0.14), shape: BoxShape.circle),
       child: Text(initials.toUpperCase(), style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: size * 0.36)),
     );
   }
@@ -165,7 +171,7 @@ class AvatarWidget extends StatelessWidget {
 
 /// Small icon + text row used across cards.
 class IconText extends StatelessWidget {
-  const IconText(this.icon, this.text, {super.key, this.color = AppColors.textSecondary});
+  IconText(this.icon, this.text, {super.key, Color? color}) : color = color ?? AppColors.textSecondary;
   final IconData icon;
   final String text;
   final Color color;

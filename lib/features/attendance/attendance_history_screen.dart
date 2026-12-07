@@ -126,7 +126,7 @@ class _AttendanceHistoryScreenState extends State<AttendanceHistoryScreen> {
             Row(mainAxisSize: MainAxisSize.min, children: [
               Container(width: 10, height: 10, decoration: BoxDecoration(color: s.color, borderRadius: BorderRadius.circular(3))),
               const SizedBox(width: 6),
-              Text(s.label, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+              Text(s.label, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
             ]),
         ]),
         const Gap(16),
@@ -137,7 +137,7 @@ class _AttendanceHistoryScreenState extends State<AttendanceHistoryScreen> {
           AppCard(
             child: Text(
               sel != null && sel.weekday >= 6 ? 'Weekend - no attendance expected.' : 'No attendance record for this day.',
-              style: const TextStyle(color: AppColors.textSecondary),
+              style: TextStyle(color: AppColors.textSecondary),
             ),
           ),
       ],

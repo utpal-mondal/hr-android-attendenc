@@ -90,13 +90,13 @@ class WorkStatusPanel extends StatelessWidget {
 
     Widget timer;
     if (today == null || state == WorkState.notStarted) {
-      timer = const Text('00:00:00', style: TextStyle(color: Colors.white38, fontSize: 40, fontWeight: FontWeight.w800, letterSpacing: 1));
+      timer = Text('00:00:00', style: TextStyle(color: AppColors.muted, fontSize: 40, fontWeight: FontWeight.w800, letterSpacing: 1));
     } else if (state == WorkState.completed) {
-      timer = Text(Fmt.clock(today.worked), style: const TextStyle(color: Colors.white, fontSize: 40, fontWeight: FontWeight.w800, letterSpacing: 1));
+      timer = Text(Fmt.clock(today.worked), style: TextStyle(color: AppColors.textPrimary, fontSize: 40, fontWeight: FontWeight.w800, letterSpacing: 1));
     } else {
       timer = LiveDuration(
         compute: () => today.worked,
-        style: const TextStyle(color: Colors.white, fontSize: 40, fontWeight: FontWeight.w800, letterSpacing: 1),
+        style: TextStyle(color: AppColors.textPrimary, fontSize: 40, fontWeight: FontWeight.w800, letterSpacing: 1),
       );
     }
 
@@ -105,7 +105,9 @@ class WorkStatusPanel extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
-        gradient: const LinearGradient(colors: [AppColors.navy, Color(0xFF1B3A57)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        color: AppColors.card,
+        border: Border.all(color: AppColors.border),
+        boxShadow: const [BoxShadow(color: Color(0x0F101828), blurRadius: 12, offset: Offset(0, 3))],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -115,11 +117,11 @@ class WorkStatusPanel extends StatelessWidget {
               Flexible(
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha:0.12), borderRadius: BorderRadius.circular(20)),
+                  decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(20)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
                     const SizedBox(width: 7),
-                    Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600))),
+                    Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w600))),
                   ]),
                 ),
               ),
@@ -130,24 +132,24 @@ class WorkStatusPanel extends StatelessWidget {
                   textAlign: TextAlign.end,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white60, fontSize: 12.5),
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
                 ),
               ),
             ],
           ),
           if (app.isMyWfhToday) ...[
             const SizedBox(height: 10),
-            const Row(children: [
-              Icon(Icons.home_work_outlined, color: Color(0xFF84CAFF), size: 16),
+            Row(children: [
+              Icon(Icons.home_work_outlined, color: AppColors.info, size: 16),
               SizedBox(width: 6),
               Flexible(
                 child: Text('Work from home today - check in and out from anywhere',
-                    style: TextStyle(color: Color(0xFF84CAFF), fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    style: TextStyle(color: AppColors.info, fontSize: 12.5, fontWeight: FontWeight.w600)),
               ),
             ]),
           ],
           const SizedBox(height: 16),
-          const Text('Working duration', style: TextStyle(color: Colors.white60, fontSize: 12.5)),
+          Text('Working duration', style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5)),
           const SizedBox(height: 2),
           timer,
           const SizedBox(height: 14),
@@ -172,8 +174,8 @@ class WorkStatusPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(k, style: const TextStyle(color: Colors.white54, fontSize: 11.5)),
-          Text(v, style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700)),
+          Text(k, style: TextStyle(color: AppColors.textSecondary, fontSize: 11.5)),
+          Text(v, style: TextStyle(color: AppColors.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w700)),
         ],
       );
 
@@ -182,8 +184,8 @@ class WorkStatusPanel extends StatelessWidget {
         icon: Icon(icon, size: 19),
         label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
         style: FilledButton.styleFrom(
-          backgroundColor: Colors.white,
-          foregroundColor: AppColors.navy,
+          backgroundColor: AppColors.navy,
+          foregroundColor: AppColors.onNavy,
           minimumSize: const Size(0, 48),
           padding: const EdgeInsets.symmetric(horizontal: 20),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -195,8 +197,8 @@ class WorkStatusPanel extends StatelessWidget {
         icon: Icon(icon, size: 19),
         label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
         style: OutlinedButton.styleFrom(
-          foregroundColor: danger ? const Color(0xFFFDA29B) : Colors.white,
-          side: BorderSide(color: danger ? const Color(0xFFFDA29B) : Colors.white38),
+          foregroundColor: danger ? AppColors.danger : AppColors.textPrimary,
+          side: BorderSide(color: danger ? AppColors.danger : AppColors.border),
           minimumSize: const Size(0, 48),
           padding: const EdgeInsets.symmetric(horizontal: 20),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -210,7 +212,7 @@ class WorkStatusPanel extends StatelessWidget {
         return Wrap(spacing: 10, runSpacing: 10, children: [
           _light('Check In', Icons.login_rounded, () => doCheckIn(context)),
           // QR scanning is simulated, so it is only offered in the demo build.
-          if (!context.read<AuthController>().isApiMode)
+          if (FeatureFlags.qrAttendance && !context.read<AuthController>().isApiMode)
             _ghost('Scan QR', Icons.qr_code_scanner, () => context.push('/employee/attendance/qr')),
         ]);
       case WorkState.working:
@@ -227,15 +229,15 @@ class WorkStatusPanel extends StatelessWidget {
           }),
           LiveDuration(
             compute: () => app.myToday?.breaks.last.duration ?? Duration.zero,
-            style: const TextStyle(color: Color(0xFFFDB022), fontWeight: FontWeight.w700, fontSize: 16),
+            style: TextStyle(color: AppColors.warning, fontWeight: FontWeight.w700, fontSize: 16),
           ),
-          const Text('on break', style: TextStyle(color: Colors.white60, fontSize: 12.5)),
+          Text('on break', style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5)),
         ]);
       case WorkState.completed:
-        return Row(children: const [
-          Icon(Icons.check_circle, color: Color(0xFF32D583), size: 20),
+        return Row(children: [
+          Icon(Icons.check_circle, color: AppColors.success, size: 20),
           SizedBox(width: 8),
-          Expanded(child: Text("You're all done for today. See you tomorrow!", style: TextStyle(color: Colors.white70))),
+          Expanded(child: Text("You're all done for today. See you tomorrow!", style: TextStyle(color: AppColors.textSecondary))),
         ]);
     }
   }

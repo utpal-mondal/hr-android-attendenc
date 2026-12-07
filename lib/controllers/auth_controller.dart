@@ -37,16 +37,25 @@ class AuthController extends ChangeNotifier {
   bool pushNotifications = true;
   bool emailAlerts = true;
   bool attendanceReminders = true;
-  String language = 'English';
+  /// Check-out reminder type: false = default (10, 20 and 30 min after shift
+  /// end while not checked out), true = custom (once, [checkOutReminderMinutes]
+  /// before shift end). See CheckoutReminder.
+  bool checkOutReminderCustom = false;
+  int checkOutReminderMinutes = 10; // 10, 20 or 30
   double textScale = 1.0;
+  /// Dark mode (Settings, every role). Light by default. Read before the first
+  /// frame in main.dart so the app opens in the saved mode.
+  bool darkMode = false;
 
   static const _kOnboarding = 'pref.onboardingSeen';
   static const _kRemember = 'pref.rememberMe';
   static const _kPush = 'pref.pushNotifications';
   static const _kEmail = 'pref.emailAlerts';
   static const _kReminders = 'pref.attendanceReminders';
-  static const _kLanguage = 'pref.language';
+  static const _kCheckOutCustom = 'pref.checkOutReminderCustom';
+  static const _kCheckOutMinutes = 'pref.checkOutReminderMinutes';
   static const _kTextScale = 'pref.textScale';
+  static const darkModeKey = 'pref.darkMode';
 
   Future<void>? _prefsLoad;
 
@@ -62,8 +71,10 @@ class AuthController extends ChangeNotifier {
       pushNotifications = p.getBool(_kPush) ?? pushNotifications;
       emailAlerts = p.getBool(_kEmail) ?? emailAlerts;
       attendanceReminders = p.getBool(_kReminders) ?? attendanceReminders;
-      language = p.getString(_kLanguage) ?? language;
+      checkOutReminderCustom = p.getBool(_kCheckOutCustom) ?? checkOutReminderCustom;
+      checkOutReminderMinutes = p.getInt(_kCheckOutMinutes) ?? checkOutReminderMinutes;
       textScale = p.getDouble(_kTextScale) ?? textScale;
+      darkMode = p.getBool(darkModeKey) ?? darkMode;
       notifyListeners();
     } catch (e) {
       debugPrint('AuthController.loadPreferences failed: $e');
@@ -78,8 +89,10 @@ class AuthController extends ChangeNotifier {
       await p.setBool(_kPush, pushNotifications);
       await p.setBool(_kEmail, emailAlerts);
       await p.setBool(_kReminders, attendanceReminders);
-      await p.setString(_kLanguage, language);
+      await p.setBool(_kCheckOutCustom, checkOutReminderCustom);
+      await p.setInt(_kCheckOutMinutes, checkOutReminderMinutes);
       await p.setDouble(_kTextScale, textScale);
+      await p.setBool(darkModeKey, darkMode);
     } catch (e) {
       debugPrint('AuthController.savePreferences failed: $e');
     }

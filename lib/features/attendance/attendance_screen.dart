@@ -55,8 +55,10 @@ class AttendanceScreen extends StatelessWidget {
             _link(context, Icons.history, 'Attendance history & calendar', '/employee/attendance/history'),
             const Gap(10),
             _link(context, Icons.edit_calendar_outlined, 'Regularization request', '/employee/attendance/regularization'),
-            const Gap(10),
-            _link(context, Icons.qr_code_scanner, 'QR attendance', '/employee/attendance/qr'),
+            if (FeatureFlags.qrAttendance) ...[
+              const Gap(10),
+              _link(context, Icons.qr_code_scanner, 'QR attendance', '/employee/attendance/qr'),
+            ],
           ],
         );
         return TwoColumn(left: left, right: right);
@@ -71,7 +73,7 @@ class AttendanceScreen extends StatelessWidget {
           Icon(icon, color: AppColors.teal),
           const SizedBox(width: 12),
           Expanded(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600))),
-          const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+          Icon(Icons.chevron_right, color: AppColors.textSecondary),
         ]),
       );
 
@@ -96,7 +98,7 @@ class AttendanceScreen extends StatelessWidget {
               padding: EdgeInsets.only(bottom: last ? 0 : 18, top: 6),
               child: Row(children: [
                 Expanded(child: Text(e.label, style: const TextStyle(fontWeight: FontWeight.w600))),
-                Text(Fmt.time(e.time), style: const TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.w600)),
+                Text(Fmt.time(e.time), style: TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.w600)),
               ]),
             ),
           ),

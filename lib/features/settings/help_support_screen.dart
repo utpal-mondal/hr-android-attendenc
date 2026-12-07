@@ -37,7 +37,7 @@ class HelpSupportScreen extends StatelessWidget {
                         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                         expandedCrossAxisAlignment: CrossAxisAlignment.start,
                         title: Text(_faqs[i].$1, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        children: [Text(_faqs[i].$2, style: const TextStyle(color: AppColors.textSecondary, height: 1.5))],
+                        children: [Text(_faqs[i].$2, style: TextStyle(color: AppColors.textSecondary, height: 1.5))],
                       ),
                     ),
                     if (i != _faqs.length - 1) const Divider(),
@@ -64,7 +64,7 @@ class HelpSupportScreen extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-              Text(sub, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+              Text(sub, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
             ]),
           ),
         ]),

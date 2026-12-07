@@ -34,7 +34,8 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
         AppButton(label: 'Add', icon: Icons.person_add_alt_outlined, compact: true, onPressed: () => context.push('/admin/employees/add')),
         const SizedBox(width: 8),
       ],
-      builder: (context) {
+      // Phone cards are built lazily as they scroll into view.
+      lazyBuilder: (context) {
         final app = context.watch<AppController>();
         final q = _query.toLowerCase();
         final list = app.employees.where((e) {
@@ -46,16 +47,22 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
           ..sort((a, b) => a.id.compareTo(b.id));
         final wide = Responsive.width(context) >= 800;
 
-        return Column(
+        final header = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SearchField(hint: 'Search by name, ID or email', onChanged: (v) => setState(() => _query = v)),
             const Gap(12),
-            AppFilterChips<String>(options: ['All', ...app.departments.map((d) => d.name)], selected: _dept, onSelected: (v) => setState(() => _dept = v)),
-            const Gap(10),
             AppFilterChips<String>(options: const ['All', 'Active', 'Inactive'], selected: _status, onSelected: (v) => setState(() => _status = v)),
+            const Gap(10),
+            // Only the status row has "All": tap a department to filter by it,
+            // tap it again to show every department.
+            AppFilterChips<String>(
+              options: [...app.departments.map((d) => d.name)],
+              selected: _dept,
+              onSelected: (v) => setState(() => _dept = v == _dept ? 'All' : v),
+            ),
             const Gap(14),
-            Text('${list.length} employee(s)', style: const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+            Text('${list.length} employee(s)', style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
             const Gap(10),
             if (list.isEmpty)
               const AppCard(child: EmptyState(title: 'No employees found', message: 'Adjust your filters or add a new employee.', icon: Icons.badge_outlined))
@@ -72,7 +79,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                           const SizedBox(width: 10),
                           Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(e.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                            Text(e.email, style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+                            Text(e.email, style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
                           ]),
                         ]),
                       ),
@@ -91,29 +98,33 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                     ],
                 ],
               )
-            else
-              Column(children: [
-                for (final e in list)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Stack(children: [
-                      EmployeeCard(employee: e, subtitleOverride: '${e.id}  -  ${e.designation}', onTap: () => context.push('/admin/employees/${e.id}')),
-                      Positioned(
-                        right: 0,
-                        top: 0,
-                        child: PopupMenuButton<String>(
-                          icon: const Icon(Icons.more_vert, size: 20, color: AppColors.textSecondary),
-                          onSelected: (v) => v == 'view' ? context.push('/admin/employees/${e.id}') : _toggle(context, app, e),
-                          itemBuilder: (_) => [
-                            const PopupMenuItem(value: 'view', child: Text('View profile')),
-                            PopupMenuItem(value: 'toggle', child: Text(e.active ? 'Deactivate' : 'Activate')),
-                          ],
-                        ),
-                      ),
-                    ]),
-                  ),
-              ]),
           ],
+        );
+        final lazyCards = !wide && list.isNotEmpty;
+        return LazyPageBody(
+          header: header,
+          itemCount: lazyCards ? list.length : 0,
+          itemBuilder: (context, i) {
+            final e = list[i];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Stack(children: [
+                EmployeeCard(employee: e, subtitleOverride: '${e.id}  -  ${e.designation}', onTap: () => context.push('/admin/employees/${e.id}')),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  child: PopupMenuButton<String>(
+                    icon: Icon(Icons.more_vert, size: 20, color: AppColors.textSecondary),
+                    onSelected: (v) => v == 'view' ? context.push('/admin/employees/${e.id}') : _toggle(context, app, e),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: 'view', child: Text('View profile')),
+                      PopupMenuItem(value: 'toggle', child: Text(e.active ? 'Deactivate' : 'Activate')),
+                    ],
+                  ),
+                ),
+              ]),
+            );
+          },
         );
       },
     );

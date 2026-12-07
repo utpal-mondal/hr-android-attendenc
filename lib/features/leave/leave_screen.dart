@@ -1,4 +1,5 @@
 import 'package:office_management/core/common.dart';
+import 'package:office_management/features/leave/allowance_widgets.dart';
 
 class LeaveScreen extends StatefulWidget {
   const LeaveScreen({super.key});
@@ -10,7 +11,7 @@ class LeaveScreen extends StatefulWidget {
 class _LeaveScreenState extends State<LeaveScreen> {
   RequestStatus? _filter;
 
-  static const _colors = [AppColors.teal, AppColors.danger, AppColors.info, AppColors.purple];
+  static final _colors = [AppColors.teal, AppColors.danger, AppColors.info, AppColors.purple];
 
   @override
   Widget build(BuildContext context) {
@@ -18,12 +19,13 @@ class _LeaveScreenState extends State<LeaveScreen> {
       title: 'Leave',
       subtitle: 'Balances, requests and history',
       actions: [
-        AppButton(label: 'Apply', icon: Icons.add, compact: true, onPressed: () => context.push('/employee/leave/apply')),
+        AppButton(label: 'Apply', icon: Icons.add, compact: true, onPressed: () => openApplyLeave(context)),
         const SizedBox(width: 8),
       ],
       builder: (context) {
         final app = context.watch<AppController>();
         final balances = app.balancesFor(app.me.id);
+        final blocked = app.leaveBlockedReason;
         final all = app.leavesFor(app.me.id);
         final list = all.where((l) => _filter == null || l.status == _filter).toList();
         int count(RequestStatus s) => all.where((l) => l.status == s).length;
@@ -31,10 +33,16 @@ class _LeaveScreenState extends State<LeaveScreen> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SectionHeader(title: 'Leave balance', subtitle: 'Remaining days this year'),
-            ResponsiveGrid(minTileWidth: 230, children: [
-              for (var i = 0; i < balances.length; i++) _balance(balances[i], _colors[i % _colors.length]),
-            ]),
+            SectionHeader(title: 'Leave balance', subtitle: 'Your allowance for ${DateTime.now().year}, set by HR'),
+            if (blocked != null) ...[AllowanceNotice(blocked), const Gap(12)],
+            if (balances.isEmpty)
+              AppCard(child: Text('Your leave balance is not available right now. Pull down to refresh.', style: TextStyle(color: AppColors.textSecondary)))
+            else
+              ResponsiveGrid(minTileWidth: 230, children: [
+                for (var i = 0; i < balances.length; i++) AllowanceCard(balance: balances[i], color: _colors[i % _colors.length]),
+              ]),
+            const Gap(16),
+            const UpcomingHolidaysCard(allPath: '/employee/holidays'),
             const Gap(20),
             ResponsiveGrid(minTileWidth: 150, spacing: 12, children: [
               StatCard(label: 'Pending', value: '${count(RequestStatus.pending)}', icon: Icons.hourglass_top_rounded, color: AppColors.warning),
@@ -51,7 +59,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
             ),
             const Gap(14),
             if (list.isEmpty)
-              AppCard(child: EmptyState(title: 'No leave requests', message: 'Requests you submit will appear here.', icon: Icons.beach_access_outlined, actionLabel: 'Apply for leave', onAction: () => context.push('/employee/leave/apply')))
+              AppCard(child: EmptyState(title: 'No leave requests', message: 'Requests you submit will appear here.', icon: Icons.beach_access_outlined, actionLabel: 'Apply for leave', onAction: () => openApplyLeave(context)))
             else
               ResponsiveGrid(minTileWidth: 420, children: [for (final l in list) LeaveCard(request: l)]),
           ],
@@ -60,27 +68,4 @@ class _LeaveScreenState extends State<LeaveScreen> {
     );
   }
 
-  Widget _balance(LeaveBalance b, Color color) {
-    String n(double v) => v % 1 == 0 ? v.toInt().toString() : v.toString();
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(b.type, style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textSecondary, fontSize: 13)),
-          const SizedBox(height: 6),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(n(b.remaining), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: color, height: 1)),
-              Flexible(child: Text('  / ${n(b.total)} days', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.textSecondary, fontSize: 13))),
-            ],
-          ),
-          const SizedBox(height: 12),
-          LabeledProgress(value: (b.used + b.pending) / b.total, color: color),
-          const SizedBox(height: 8),
-          Text('${n(b.used)} used  -  ${n(b.pending)} pending', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-        ],
-      ),
-    );
-  }
 }

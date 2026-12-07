@@ -44,57 +44,65 @@ class NotificationsScreen extends StatelessWidget {
           ),
         ),
       ],
-      builder: (context) {
+      // Rows are built lazily as they scroll into view.
+      lazyBuilder: (context) {
         final app = context.watch<AppController>();
         if (app.notifications.isEmpty) {
-          return const EmptyState(title: 'No notifications', message: "You're all caught up.", icon: Icons.notifications_none);
+          return LazyPageBody(
+            header: const EmptyState(title: 'No notifications', message: "You're all caught up.", icon: Icons.notifications_none),
+            itemCount: 0,
+            itemBuilder: (context, i) => const SizedBox.shrink(),
+          );
         }
         final groups = <String, List<AppNotification>>{};
         for (final n in app.notifications) {
           groups.putIfAbsent(_group(n.time), () => []).add(n);
         }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final g in ['Today', 'Yesterday', 'Earlier'])
-              if (groups[g] != null) ...[
-                SectionHeader(title: g),
-                for (final n in groups[g]!)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: AppCard(
-                      onTap: () => app.markRead(n),
-                      color: n.read ? Colors.white : AppColors.teal.withValues(alpha:0.05),
-                      padding: const EdgeInsets.all(14),
-                      child: Row(
+        // Flattened: a group title (String) followed by its notifications.
+        final rows = <Object>[
+          for (final g in ['Today', 'Yesterday', 'Earlier'])
+            if (groups[g] != null) ...[g, ...groups[g]!],
+        ];
+        return LazyPageBody(
+          itemCount: rows.length,
+          itemBuilder: (context, i) {
+            final r = rows[i];
+            if (r is String) return SectionHeader(title: r);
+            final n = r as AppNotification;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: AppCard(
+                onTap: () => app.markRead(n),
+                color: n.read ? AppColors.card : AppColors.teal.withValues(alpha: 0.05),
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(color: _color(n.type).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+                      child: Icon(_icon(n.type), color: _color(n.type), size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(color: _color(n.type).withValues(alpha:0.12), borderRadius: BorderRadius.circular(12)),
-                            child: Icon(_icon(n.type), color: _color(n.type), size: 20),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(n.title, style: TextStyle(fontWeight: n.read ? FontWeight.w600 : FontWeight.w800)),
-                                const SizedBox(height: 2),
-                                Text(n.body, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-                                const SizedBox(height: 4),
-                                Text(Fmt.relative(n.time), style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
-                              ],
-                            ),
-                          ),
-                          if (!n.read) Container(margin: const EdgeInsets.only(top: 6), width: 9, height: 9, decoration: const BoxDecoration(color: AppColors.teal, shape: BoxShape.circle)),
+                          Text(n.title, style: TextStyle(fontWeight: n.read ? FontWeight.w600 : FontWeight.w800)),
+                          const SizedBox(height: 2),
+                          Text(n.body, style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                          const SizedBox(height: 4),
+                          Text(Fmt.relative(n.time), style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
                         ],
                       ),
                     ),
-                  ),
-              ],
-          ],
+                    if (!n.read) Container(margin: const EdgeInsets.only(top: 6), width: 9, height: 9, decoration: BoxDecoration(color: AppColors.teal, shape: BoxShape.circle)),
+                  ],
+                ),
+              ),
+            );
+          },
         );
       },
     );

@@ -3,7 +3,8 @@ import 'package:office_management/features/manager/approvals_view.dart';
 import 'package:office_management/features/manager/attendance_board.dart';
 
 class AdminAttendanceScreen extends StatefulWidget {
-  const AdminAttendanceScreen({super.key});
+  const AdminAttendanceScreen({super.key, this.initialFilter});
+  final String? initialFilter;
 
   @override
   State<AdminAttendanceScreen> createState() => _AdminAttendanceScreenState();
@@ -33,7 +34,7 @@ class _AdminAttendanceScreenState extends State<AdminAttendanceScreen> {
             ),
             const Gap(18),
             if (_tab == 0)
-              const AttendanceBoard(showDepartmentFilter: true, profileBase: '/admin/employees')
+              AttendanceBoard(showDepartmentFilter: true, profileBase: '/admin/employees', initialFilter: widget.initialFilter)
             else
               const ApprovalsView(kinds: {ApprovalKind.regularization}),
           ],

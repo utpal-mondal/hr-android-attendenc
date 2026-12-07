@@ -5,7 +5,7 @@ void showAnnouncementSheet(BuildContext context, Announcement a) {
   showAppSheet<void>(
     context,
     builder: (ctx) => Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20),
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -13,13 +13,13 @@ void showAnnouncementSheet(BuildContext context, Announcement a) {
           children: [
             Row(children: [
               StatusBadge(label: a.category, color: color),
-              const SizedBox(width: 8),
-              if (a.pinned) const IconText(Icons.push_pin_outlined, 'Pinned'),
+              SizedBox(width: 8),
+              if (a.pinned) IconText(Icons.push_pin_outlined, 'Pinned'),
             ]),
             const SizedBox(height: 12),
             Text(a.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, height: 1.25)),
             const SizedBox(height: 8),
-            Text('${a.author}  -  ${Fmt.fullDate(a.date)}', style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+            Text('${a.author}  -  ${Fmt.fullDate(a.date)}', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
             const SizedBox(height: 4),
             IconText(Icons.people_outline, a.audience),
             const Divider(height: 28),

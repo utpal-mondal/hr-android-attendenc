@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The check-out reminder sound is referenced only by name from Dart
+     (RawResourceAndroidNotificationSound), so tell resource shrinking in
+     release builds to keep it. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/checkout_alarm" />

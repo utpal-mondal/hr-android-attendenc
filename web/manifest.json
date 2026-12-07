@@ -1,11 +1,11 @@
 {
-    "name": "OfficeHub",
-    "short_name": "OfficeHub",
+    "name": "HRM Matainja",
+    "short_name": "HRM Matainja",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "OfficeHub - office management and attendance.",
+    "background_color": "#FFFFFF",
+    "theme_color": "#FFFFFF",
+    "description": "HRM Matainja - office management and attendance.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

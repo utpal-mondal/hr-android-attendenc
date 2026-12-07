@@ -4,10 +4,14 @@
 <dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Your location is checked when you check in or out, to confirm you are at your office.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>The camera is used to take a photo of company assets.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Photos you choose are attached to company assets.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Office Management</string>
+	<string>HRM Matainja</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

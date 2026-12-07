@@ -1,7 +1,27 @@
 import 'package:office_management/core/common.dart';
 
-class HolidaysScreen extends StatelessWidget {
-  const HolidaysScreen({super.key});
+/// Company holidays. Everyone sees the list (to plan leave / WFH); only HR /
+/// Super Admin ([manage]) add or remove them. Holidays are not taken from
+/// leave or WFH and show as "Holiday" in attendance.
+class HolidaysScreen extends StatefulWidget {
+  const HolidaysScreen({super.key, this.manage = true});
+
+  /// Show Add / Remove (HR and Super Admin only).
+  final bool manage;
+
+  @override
+  State<HolidaysScreen> createState() => _HolidaysScreenState();
+}
+
+class _HolidaysScreenState extends State<HolidaysScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Pick up holidays added on the admin website since sign-in.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<AppController>().refreshHolidays();
+    });
+  }
 
   void _add(BuildContext context) {
     final formKey = GlobalKey<FormState>();
@@ -56,18 +76,22 @@ class HolidaysScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PageScaffold(
-      title: 'Holiday Calendar',
-      subtitle: 'Company holidays',
+      title: 'Holidays',
+      subtitle: widget.manage
+          ? 'Company holidays: not counted as leave or WFH, shown to everyone'
+          : 'Plan your leave around these. Holidays are not taken from your leave or WFH.',
       shimmer: ShimmerLayout.list,
       maxWidth: 820,
       actions: [
-        AppButton(label: 'Add', icon: Icons.add, compact: true, onPressed: () => _add(context)),
-        const SizedBox(width: 8),
+        if (widget.manage) ...[
+          AppButton(label: 'Add', icon: Icons.add, compact: true, onPressed: () => _add(context)),
+          const SizedBox(width: 8),
+        ],
       ],
       builder: (context) {
         final app = context.watch<AppController>();
         final list = [...app.holidays]..sort((a, b) => a.date.compareTo(b.date));
-        if (list.isEmpty) return const EmptyState(title: 'No holidays configured', icon: Icons.celebration_outlined);
+        if (list.isEmpty) return EmptyState(title: 'No holidays yet', message: widget.manage ? 'Add the company holidays so everyone can plan around them.' : 'HR has not added any holidays yet.', icon: Icons.celebration_outlined);
         final groups = <String, List<Holiday>>{};
         for (final h in list) {
           groups.putIfAbsent(Fmt.monthYear(h.date), () => []).add(h);
@@ -83,7 +107,7 @@ class HolidaysScreen extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: AppCard(
                     padding: const EdgeInsets.all(12),
-                    color: h.date.isBefore(today) ? const Color(0xFFFAFAFB) : Colors.white,
+                    color: h.date.isBefore(today) ? AppColors.surfaceMuted : AppColors.card,
                     child: Row(children: [
                       Container(
                         width: 50,
@@ -97,8 +121,9 @@ class HolidaysScreen extends StatelessWidget {
                       const SizedBox(width: 12),
                       Expanded(child: Text(h.name, style: TextStyle(fontWeight: FontWeight.w700, color: h.date.isBefore(today) ? AppColors.textSecondary : AppColors.textPrimary))),
                       StatusBadge(label: h.type, color: _typeColor(h.type)),
+                      if (widget.manage)
                       IconButton(
-                        icon: const Icon(Icons.delete_outline, color: AppColors.danger, size: 20),
+                        icon: Icon(Icons.delete_outline, color: AppColors.danger, size: 20),
                         tooltip: 'Remove',
                         onPressed: () async {
                           final ok = await showConfirmDialog(context, title: 'Remove holiday?', message: '${h.name} will be removed from the calendar.', confirmLabel: 'Remove', destructive: true);

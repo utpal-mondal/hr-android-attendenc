@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../controllers/auth_controller.dart';
+import '../core/feature_flags.dart';
 import '../models/enums.dart';
 import '../features/admin/add_employee_screen.dart';
 import '../features/admin/admin_attendance_screen.dart';
@@ -75,6 +76,7 @@ GoRouter buildRouter(AuthController auth) {
       if (role == null) return inAuth ? null : '/auth/login';
       if (inAuth) return role.homePath;
       if (!path.startsWith(role.basePath)) return role.homePath;
+      if (!FeatureFlags.qrAttendance && path == '/employee/attendance/qr') return '/employee/attendance';
       return null;
     },
     routes: [
@@ -100,6 +102,7 @@ GoRouter buildRouter(AuthController auth) {
           _r('/employee/announcements', (s) => const AnnouncementsScreen()),
           _r('/employee/notifications', (s) => const NotificationsScreen()),
           _r('/employee/calendar', (s) => const CompanyCalendarScreen()),
+          _r('/employee/holidays', (s) => const HolidaysScreen(manage: false)),
           _r('/employee/directory', (s) => const DirectoryScreen()),
           _r('/employee/directory/:id', (s) => EmployeeDetailScreen(id: s.pathParameters['id'] ?? '')),
           _r('/employee/profile', (s) => const ProfileScreen()),
@@ -122,9 +125,12 @@ GoRouter buildRouter(AuthController auth) {
           _r('/manager/team', (s) => const MyTeamScreen()),
           _r('/manager/team/add', (s) => const AddEmployeeScreen()),
           _r('/manager/team/:id', (s) => EmployeeDetailScreen(id: s.pathParameters['id'] ?? '')),
-          _r('/manager/attendance', (s) => const TeamAttendanceScreen()),
+          _r('/manager/attendance', (s) => TeamAttendanceScreen(initialFilter: s.uri.queryParameters['filter'])),
           _r('/manager/approvals', (s) => const ApprovalCenterScreen()),
+          _r('/manager/holidays', (s) => const HolidaysScreen(manage: false)),
           _r('/manager/reports', (s) => const TeamReportsScreen()),
+          _r('/manager/assets', (s) => const AdminAssetsScreen()),
+          _r('/manager/helpdesk', (s) => const HelpdeskScreen(manage: true)),
           _r('/manager/notifications', (s) => const NotificationsScreen()),
           _r('/manager/settings', (s) => const SettingsScreen()),
         ],
@@ -142,7 +148,8 @@ GoRouter buildRouter(AuthController auth) {
           _r('/admin/branches', (s) => const BranchesScreen()),
           _r('/admin/shifts', (s) => const ShiftsScreen()),
           _r('/admin/holidays', (s) => const HolidaysScreen()),
-          _r('/admin/attendance', (s) => const AdminAttendanceScreen()),
+          _r('/admin/attendance', (s) => AdminAttendanceScreen(initialFilter: s.uri.queryParameters['filter'])),
+          _r('/admin/approvals', (s) => const ApprovalCenterScreen(companyWide: true)),
           _r('/admin/leaves', (s) => const AdminLeavesScreen()),
           _r('/admin/wfh', (s) => const AdminWfhScreen()),
           _r('/admin/announcements', (s) => const AdminAnnouncementsScreen()),
@@ -151,6 +158,8 @@ GoRouter buildRouter(AuthController auth) {
           _r('/admin/assets', (s) => const AdminAssetsScreen()),
           _r('/admin/reports', (s) => const AdminReportsScreen()),
           _r('/admin/audit', (s) => const AuditLogsScreen()),
+          _r('/admin/helpdesk', (s) => const HelpdeskScreen(manage: true)),
+          _r('/admin/notifications', (s) => const NotificationsScreen()),
           _r('/admin/settings', (s) => const AdminSettingsScreen()),
         ],
       ),

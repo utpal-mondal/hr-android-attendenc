@@ -24,7 +24,7 @@ class ProfileScreen extends StatelessWidget {
               children: [
                 const Text('Edit profile', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 4),
-                const Text('Other details such as department and address are updated by HR.', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                Text('Other details such as department and address are updated by HR.', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                 const SizedBox(height: 16),
                 AppTextField(
                   label: 'Phone',
@@ -110,7 +110,7 @@ class ProfileScreen extends StatelessWidget {
           Icon(icon, color: AppColors.teal),
           const SizedBox(width: 12),
           Expanded(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600))),
-          const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+          Icon(Icons.chevron_right, color: AppColors.textSecondary),
         ]),
       );
 }

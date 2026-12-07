@@ -4,7 +4,7 @@ void showDocumentPreview(BuildContext context, DocumentItem d) {
   showDialog<void>(
     context: context,
     builder: (ctx) => Dialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.card,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480),
@@ -23,7 +23,7 @@ void showDocumentPreview(BuildContext context, DocumentItem d) {
                 height: 280,
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
+                decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -35,7 +35,7 @@ void showDocumentPreview(BuildContext context, DocumentItem d) {
                 ),
               ),
               const SizedBox(height: 10),
-              Text('${d.extension} - ${d.size} - Updated ${Fmt.date(d.updated)}', style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+              Text('${d.extension} - ${d.size} - Updated ${Fmt.date(d.updated)}', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
               const SizedBox(height: 16),
               AppButton(
                 label: 'Download & open',

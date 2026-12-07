@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 class Holiday {
@@ -151,6 +153,9 @@ class Asset {
     this.assignedTo,
     this.status = 'Available',
     this.assignedOn,
+    this.hasImage = false,
+    this.imageBytes,
+    this.imageName,
   });
 
   final String id;
@@ -160,6 +165,13 @@ class Asset {
   String? assignedTo;
   String status; // Assigned | Available | Under Repair
   DateTime? assignedOn;
+
+  /// The server has a photo of this asset (fetched on demand).
+  bool hasImage;
+
+  /// Photo picked on this device (new assets, before / after upload).
+  Uint8List? imageBytes;
+  String? imageName;
 }
 
 class TicketMessage {
@@ -179,17 +191,26 @@ class Ticket {
     required this.priority,
     this.status = 'Open',
     required this.created,
+    this.employeeName,
     List<TicketMessage>? messages,
   }) : messages = messages ?? [];
 
   final String id;
   final String employeeId;
+
+  /// Raiser's name as sent by the API (handlers may not have them in the directory).
+  final String? employeeName;
   final String subject;
   final String category;
   final String priority;
-  String status; // Open | In Progress | Resolved
+
+  /// Open | Assigned | In Progress | Waiting on you | Resolved | Closed
+  String status;
   final DateTime created;
   final List<TicketMessage> messages;
+
+  bool get isClosed => status == 'Closed';
+  bool get isDone => status == 'Resolved' || status == 'Closed';
 }
 
 class AuditLog {

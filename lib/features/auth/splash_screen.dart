@@ -18,7 +18,9 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     super.initState();
     // Kick off session restore immediately so it overlaps the animation.
     final restore = _tryRestore();
-    Future<void>.delayed(const Duration(milliseconds: 2300), () => _continue(restore));
+    // Just long enough for the 1.1 s logo animation; a restored session
+    // leaves earlier (the router redirects as soon as the role is set).
+    Future<void>.delayed(const Duration(milliseconds: 1200), () => _continue(restore));
   }
 
   Future<bool?> _tryRestore() async {
@@ -71,7 +73,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   Widget build(BuildContext context) {
     final anim = CurvedAnimation(parent: _c, curve: Curves.easeOutBack);
     return Scaffold(
-      backgroundColor: AppColors.navy,
+      backgroundColor: AppColors.background,
       body: Center(
         child: FadeTransition(
           opacity: CurvedAnimation(parent: _c, curve: Curves.easeIn),
@@ -80,23 +82,18 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 92,
-                  height: 92,
-                  decoration: BoxDecoration(color: AppColors.teal, borderRadius: BorderRadius.circular(26)),
-                  child: const Icon(Icons.apartment_rounded, color: Colors.white, size: 52),
-                ),
+                const AppLogo(size: 92, radius: 26),
                 const SizedBox(height: 22),
-                const Text('OfficeHub', style: TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
+                Text('HRM Matainja', style: TextStyle(color: AppColors.textPrimary, fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
                 const SizedBox(height: 6),
-                const Text('Office Management & Attendance', style: TextStyle(color: Colors.white70, fontSize: 14)),
+                Text('Office Management & Attendance', style: TextStyle(color: AppColors.textSecondary, fontSize: 14)),
                 const SizedBox(height: 40),
                 if (_offlineError == null)
-                  const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white54))
+                  SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.teal))
                 else ...[
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 32),
-                    child: Text(_offlineError!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                    child: Text(_offlineError!, textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary, fontSize: 14)),
                   ),
                   const SizedBox(height: 16),
                   FilledButton.icon(

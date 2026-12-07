@@ -8,6 +8,12 @@
       "port": 8765
     },
     {
+      "name": "web-static",
+      "runtimeExecutable": "C:/laragon/bin/php/php-8.3.36-Win32-vs16-x64/php.exe",
+      "runtimeArgs": ["-S", "localhost:8099", "-t", "build/web"],
+      "port": 8099
+    },
+    {
       "name": "admin-panel",
       "runtimeExecutable": "C:/laragon/bin/php/php-8.3.36-Win32-vs16-x64/php.exe",
       "runtimeArgs": ["C:/laragon/www/office-management-api/artisan", "serve", "--host=127.0.0.1", "--port=8010"],

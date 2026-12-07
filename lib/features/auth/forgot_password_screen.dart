@@ -59,14 +59,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         width: 84,
                         height: 84,
                         decoration: BoxDecoration(color: AppColors.success.withValues(alpha:0.12), shape: BoxShape.circle),
-                        child: const Icon(Icons.mark_email_read_outlined, color: AppColors.success, size: 42),
+                        child: Icon(Icons.mark_email_read_outlined, color: AppColors.success, size: 42),
                       ),
                       const SizedBox(height: 22),
                       const Text('Check your inbox', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 10),
                       Text(
                           'We have sent password reset instructions to ${_email.text.trim()}.${context.read<AuthController>().isApiMode ? '' : ' (Simulated in this demo.)'}',
-                          textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textSecondary, height: 1.5)),
+                          textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary, height: 1.5)),
                       const SizedBox(height: 26),
                       AppButton(label: 'Back to sign in', expand: true, onPressed: () => context.go('/auth/login')),
                     ],
@@ -78,7 +78,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       children: [
                         const Text('Forgot password?', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
                         const SizedBox(height: 8),
-                        const Text('Enter your work email and we will send you a reset link.', style: TextStyle(color: AppColors.textSecondary)),
+                        Text('Enter your work email and we will send you a reset link.', style: TextStyle(color: AppColors.textSecondary)),
                         const SizedBox(height: 24),
                         AppTextField(
                           label: 'Work email',

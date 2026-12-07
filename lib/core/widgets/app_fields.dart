@@ -9,7 +9,7 @@ class _FieldLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 6),
-        child: Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+        child: Text(text, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
       );
 }
 
@@ -164,7 +164,7 @@ class DateSelector extends FormField<DateTime> {
                   child: InputDecorator(
                     decoration: InputDecoration(
                       errorText: state.errorText,
-                      suffixIcon: const Icon(Icons.calendar_today_outlined, size: 18, color: AppColors.textSecondary),
+                      suffixIcon: Icon(Icons.calendar_today_outlined, size: 18, color: AppColors.textSecondary),
                     ),
                     child: Text(
                       state.value == null ? hint : Fmt.date(state.value!),
@@ -208,7 +208,7 @@ class TimeSelector extends FormField<TimeOfDay> {
                   child: InputDecorator(
                     decoration: InputDecoration(
                       errorText: state.errorText,
-                      suffixIcon: const Icon(Icons.access_time, size: 18, color: AppColors.textSecondary),
+                      suffixIcon: Icon(Icons.access_time, size: 18, color: AppColors.textSecondary),
                     ),
                     child: Text(
                       state.value == null ? 'Select time' : Fmt.hm(state.value!.hour, state.value!.minute),
@@ -250,7 +250,7 @@ class _SearchFieldState extends State<SearchField> {
       },
       decoration: InputDecoration(
         hintText: widget.hint,
-        prefixIcon: const Icon(Icons.search, size: 20, color: AppColors.textSecondary),
+        prefixIcon: Icon(Icons.search, size: 20, color: AppColors.textSecondary),
         suffixIcon: _controller.text.isEmpty
             ? null
             : IconButton(
@@ -296,10 +296,10 @@ class AppFilterChips<T> extends StatelessWidget {
                 selected: o == selected,
                 showCheckmark: false,
                 selectedColor: AppColors.navy,
-                backgroundColor: Colors.white,
+                backgroundColor: AppColors.card,
                 side: BorderSide(color: o == selected ? AppColors.navy : AppColors.border),
                 labelStyle: TextStyle(
-                  color: o == selected ? Colors.white : AppColors.textPrimary,
+                  color: o == selected ? AppColors.onNavy : AppColors.textPrimary,
                   fontWeight: FontWeight.w600,
                   fontSize: 13,
                 ),

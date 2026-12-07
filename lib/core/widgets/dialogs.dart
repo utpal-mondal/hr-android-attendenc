@@ -16,7 +16,7 @@ void showAppSnack(BuildContext context, String message, {bool error = false}) {
       const SizedBox(width: 10),
       Expanded(child: Text(message)),
     ]),
-    backgroundColor: error ? AppColors.danger : AppColors.navy,
+    backgroundColor: error ? AppColors.danger : AppColors.snackBar,
   ));
 }
 
@@ -31,10 +31,10 @@ Future<bool> showConfirmDialog(
   final result = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.card,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-      content: Text(message, style: const TextStyle(color: AppColors.textSecondary)),
+      content: Text(message, style: TextStyle(color: AppColors.textSecondary)),
       actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       actions: [
         AppButton(label: cancelLabel, type: AppButtonType.secondary, compact: true, onPressed: () => Navigator.pop(ctx, false)),
@@ -53,7 +53,7 @@ Future<void> showSuccessDialog(BuildContext context, {required String title, req
   return showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.card,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -68,13 +68,13 @@ Future<void> showSuccessDialog(BuildContext context, {required String title, req
               width: 76,
               height: 76,
               decoration: BoxDecoration(color: AppColors.success.withValues(alpha:0.12), shape: BoxShape.circle),
-              child: const Icon(Icons.check_rounded, color: AppColors.success, size: 44),
+              child: Icon(Icons.check_rounded, color: AppColors.success, size: 44),
             ),
           ),
           const SizedBox(height: 18),
           Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
-          Text(message, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textSecondary)),
+          Text(message, textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary)),
           const SizedBox(height: 20),
           AppButton(label: buttonLabel, expand: true, onPressed: () => Navigator.pop(ctx)),
         ],
@@ -146,9 +146,13 @@ class _VerifyDialogState extends State<_VerifyDialog> {
       if (perm == LocationPermission.deniedForever) {
         return _fail('Location permission is blocked. Allow it in the app settings to check in.', settings: true);
       }
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)),
-      );
+      // A fresh, accurate fix the OS already has (e.g. from a punch a moment
+      // ago or another app) is used at once; a new high-accuracy fix can take
+      // 10-20 s indoors.
+      final pos = await _recentFix() ??
+          await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)),
+          );
       if (pos.isMocked) {
         return _fail('A mock-location app is active. Turn it off to check in.');
       }
@@ -159,6 +163,19 @@ class _VerifyDialogState extends State<_VerifyDialog> {
       );
     } catch (e) {
       _fail('Could not get your location. Move to an open area and try again.');
+    }
+  }
+
+  /// Last known position if it is under a minute old and within 50 m
+  /// accuracy; null otherwise (or where unsupported, e.g. web).
+  static Future<Position?> _recentFix() async {
+    try {
+      final p = await Geolocator.getLastKnownPosition();
+      if (p == null) return null;
+      final age = DateTime.now().difference(p.timestamp);
+      return age.inSeconds.abs() <= 60 && p.accuracy <= 50 ? p : null;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -174,7 +191,7 @@ class _VerifyDialogState extends State<_VerifyDialog> {
   Widget build(BuildContext context) {
     final error = _error;
     return AlertDialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.card,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -187,7 +204,7 @@ class _VerifyDialogState extends State<_VerifyDialog> {
                 ? const CircularProgressIndicator(strokeWidth: 4)
                 : Container(
                     decoration: BoxDecoration(color: AppColors.danger.withValues(alpha: 0.12), shape: BoxShape.circle),
-                    child: const Icon(Icons.location_off, color: AppColors.danger, size: 34),
+                    child: Icon(Icons.location_off, color: AppColors.danger, size: 34),
                   ),
           ),
           const SizedBox(height: 20),
@@ -202,7 +219,7 @@ class _VerifyDialogState extends State<_VerifyDialog> {
                         ? 'Checking GPS signal...'
                         : 'Checking GPS signal for ${widget.office}...'),
             textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.textSecondary),
+            style: TextStyle(color: AppColors.textSecondary),
           ),
           const SizedBox(height: 8),
         ],
@@ -233,7 +250,7 @@ Future<T?> showAppSheet<T>(BuildContext context, {required WidgetBuilder builder
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.card,
     constraints: const BoxConstraints(maxWidth: 640),
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (ctx) => Padding(

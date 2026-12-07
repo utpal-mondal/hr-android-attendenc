@@ -117,7 +117,8 @@ Employee employeeFromStaff(Json j, {UserRole role = UserRole.employee, String sh
     department: str(dept?['name']),
     designation: str(desig?['title'], str(j['position'])),
     branch: str(branch?['name']),
-    shift: shiftName,
+    // The staff API embeds each person's current shift; fall back to it.
+    shift: shiftName.isNotEmpty ? shiftName : str(asMap(j['shift'])?['name']),
     managerId: j['manager_id'] == null ? null : str(j['manager_id']),
     joinDate: dateOnly(j['joining_date'], DateTime.now()),
     active: status != 'terminated' && status != 'resigned',
@@ -247,6 +248,7 @@ LeaveRequest leaveFromJson(Json j) {
     appliedOn: dateTimeOrNull(j['created_at']) ?? DateTime.now(),
     hasAttachment: j['attachment'] != null || j['attachment_path'] != null,
     reviewerNote: note,
+    totalDays: j['total_days'] == null ? null : numOrZero(j['total_days']),
   );
   if ((raw == 'withdrawn' || raw == 'cancelled') && req.reviewerNote == null) {
     req.reviewerNote = _title(raw);
@@ -267,12 +269,15 @@ WFHRequest wfhFromJson(Json j) => WFHRequest(
 RegularizationRequest correctionFromJson(Json j) {
   final values = asMap(j['requested_values']) ?? const <String, dynamic>{};
   final day = dateOnly(j['work_date'], DateTime.now());
+  final requestedIn = dateTimeOrNull(values['check_in_at']);
+  final requestedOut = dateTimeOrNull(values['check_out_at']);
   return RegularizationRequest(
     id: str(j['id']),
     employeeId: str(j['staff_id']),
     date: day,
-    requestedIn: dateTimeOrNull(values['check_in_at']) ?? DateTime(day.year, day.month, day.day, 9),
-    requestedOut: dateTimeOrNull(values['check_out_at']) ?? DateTime(day.year, day.month, day.day, 18),
+    // Only the side(s) the employee asked to change are sent.
+    requestedIn: requestedIn ?? (requestedOut == null ? DateTime(day.year, day.month, day.day, 9) : null),
+    requestedOut: requestedOut,
     reason: str(j['reason']),
     status: requestStatusOf(str(j['status'])),
     appliedOn: dateTimeOrNull(j['created_at']) ?? DateTime.now(),
@@ -368,6 +373,7 @@ Asset assetFromJson(Json j, {String? assignedTo}) {
     assignedTo: assignedTo ?? (staff?['id'] ?? assignment?['staff_id'])?.toString(),
     status: assetStatusOf(str(j['status'])),
     assignedOn: dateTimeOrNull(assignment?['assigned_at'] ?? assignment?['created_at']),
+    hasImage: boolOf(j['has_image']),
   );
 }
 
@@ -377,20 +383,29 @@ Asset staffAssetFromJson(Json j, String ownerId) {
   return assetFromJson(asset, assignedTo: ownerId);
 }
 
-Ticket ticketFromJson(Json j, {String? currentUserId}) {
+Ticket ticketFromJson(Json j, {String? currentUserId, String? myStaffId}) {
+  final isMine = myStaffId != null && str(j['staff_id']) == myStaffId;
   final cat = asMap(j['category']);
+  final created = dateTimeOrNull(j['created_at']) ?? DateTime.now();
+  final raiser = str(j['staff_name'], 'Employee');
+  final description = str(j['description']);
   final messages = <TicketMessage>[
+    // The ticket text itself opens the conversation.
+    if (description.isNotEmpty)
+      TicketMessage(fromMe: isMine, sender: raiser, text: description, time: created),
     for (final c in asList(j['comments']))
       TicketMessage(
         fromMe: str(asMap(c['user'])?['id'] ?? c['user_id']) == (currentUserId ?? ''),
-        sender: str(asMap(c['user'])?['name'], 'Support'),
+        // `user` is the name string in TicketResource (older builds sent {id, name}).
+        sender: c['user'] is String ? str(c['user'], 'Support') : str(asMap(c['user'])?['name'], 'Support'),
         text: str(c['comment']),
-        time: dateTimeOrNull(c['created_at']) ?? DateTime.now(),
+        time: dateTimeOrNull(c['created_at']) ?? created,
       ),
   ];
   return Ticket(
     id: str(j['ticket_number'], str(j['id'])),
     employeeId: str(j['staff_id']),
+    employeeName: j['staff_name'] == null ? null : raiser,
     subject: str(j['subject']),
     category: str(cat?['name'], 'General'),
     priority: _title(str(j['priority'], 'medium')),

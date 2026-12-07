@@ -79,14 +79,14 @@ class _AdminDocumentsScreenState extends State<AdminDocumentsScreen> {
                   child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-                    decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(12), border: Border.all(color: f != null ? AppColors.success : AppColors.border)),
+                    decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(12), border: Border.all(color: f != null ? AppColors.success : AppColors.border)),
                     child: Column(children: [
                       Icon(f != null ? Icons.check_circle : Icons.cloud_upload_outlined, size: 34, color: f != null ? AppColors.success : AppColors.teal),
                       const SizedBox(height: 8),
                       Text(f != null ? f.name : 'Tap to choose a file', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600)),
                       const SizedBox(height: 2),
                       Text(f != null ? 'Tap to choose a different file' : 'PDF, Word, Excel, image or text - up to 10 MB',
-                          textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                          textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                     ]),
                   ),
                 ),

@@ -3,7 +3,8 @@ import 'package:office_management/core/common.dart';
 import 'attendance_board.dart';
 
 class TeamAttendanceScreen extends StatelessWidget {
-  const TeamAttendanceScreen({super.key});
+  const TeamAttendanceScreen({super.key, this.initialFilter});
+  final String? initialFilter;
 
   @override
   Widget build(BuildContext context) {
@@ -13,7 +14,7 @@ class TeamAttendanceScreen extends StatelessWidget {
       shimmer: ShimmerLayout.list,
       builder: (context) {
         final app = context.watch<AppController>();
-        return AttendanceBoard(ids: app.teamIds, profileBase: '/manager/team');
+        return AttendanceBoard(ids: app.teamIds, profileBase: '/manager/team', initialFilter: initialFilter);
       },
     );
   }

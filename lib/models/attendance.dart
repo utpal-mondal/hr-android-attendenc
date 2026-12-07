@@ -80,10 +80,25 @@ class Attendance {
 
   Duration get breakTime => breaks.fold(Duration.zero, (sum, b) => sum + b.duration);
 
+  /// Longest a session can stay open and still count as "working now". An
+  /// older session without a check-out is a missed check-out, not a 30-hour
+  /// day (covers night shifts that run past midnight).
+  static const maxOpenSession = Duration(hours: 16);
+
+  /// Checked in, not checked out, and still within a working day.
+  bool get isOpenSession {
+    final start = checkIn;
+    return start != null && checkOut == null && DateTime.now().difference(start) < maxOpenSession;
+  }
+
+  /// Checked in on an earlier day but never checked out (needs regularization).
+  bool get missedCheckOut => checkIn != null && checkOut == null && !isOpenSession;
+
   Duration get worked {
     final start = checkIn;
     if (start == null) return Duration.zero;
-    final end = checkOut ?? DateTime.now();
+    final end = checkOut ?? (isOpenSession ? DateTime.now() : null);
+    if (end == null) return Duration.zero;
     final d = end.difference(start) - breakTime;
     return d.isNegative ? Duration.zero : d;
   }

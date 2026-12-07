@@ -5,10 +5,14 @@ import 'package:office_management/features/attendance/punch_location_view.dart';
 /// whole company for HR / admin). Shared by every role so they all see the
 /// same layout: day picker, summary, filter tiles, sortable list and export.
 class AttendanceBoard extends StatefulWidget {
-  const AttendanceBoard({super.key, this.ids, this.showDepartmentFilter = false, this.profileBase = '/manager/team'});
+  const AttendanceBoard({super.key, this.ids, this.showDepartmentFilter = false, this.profileBase = '/manager/team', this.initialFilter});
   final Set<String>? ids; // null = everyone
   final bool showDepartmentFilter;
   final String profileBase;
+
+  /// Pre-selected filter tile, from the `?filter=` query (dashboard cards):
+  /// `present`, `late`, `wfh`, `leave` or `absent`.
+  final String? initialFilter;
 
   @override
   State<AttendanceBoard> createState() => _AttendanceBoardState();
@@ -35,13 +39,43 @@ class _AttendanceBoardState extends State<AttendanceBoard> {
   DateTime _day = dateOnly(DateTime.now());
   _Bucket? _bucket;
   String _dept = 'All';
+
+  static _Bucket? _bucketFor(String? filter) => switch (filter) {
+        'present' => _Bucket.checkedIn,
+        'late' => _Bucket.late,
+        'wfh' => _Bucket.wfh,
+        'leave' => _Bucket.leave,
+        'absent' => _Bucket.notIn,
+        _ => null,
+      };
+
+  @override
+  void initState() {
+    super.initState();
+    _bucket = _bucketFor(widget.initialFilter);
+  }
+
+  @override
+  void didUpdateWidget(AttendanceBoard old) {
+    super.didUpdateWidget(old);
+    if (old.initialFilter != widget.initialFilter) {
+      _day = dateOnly(DateTime.now());
+      _bucket = _bucketFor(widget.initialFilter);
+    }
+  }
   String _query = '';
   _Sort _sort = _Sort.name;
 
   Future<void> _pick() async {
     final now = DateTime.now();
-    final d = await showDatePicker(context: context, initialDate: _day, firstDate: DateTime(now.year - 1), lastDate: dateOnly(now));
-    if (d != null) setState(() => _day = d);
+    final d = await showTypedDateDialog(
+      context,
+      initial: _day,
+      firstDate: DateTime(now.year - 1),
+      lastDate: dateOnly(now),
+      title: 'Select attendance date',
+    );
+    if (d != null && mounted) setState(() => _day = d);
   }
 
   void _shiftDay(int days) => setState(() => _day = DateTime(_day.year, _day.month, _day.day + days));
@@ -107,7 +141,8 @@ class _AttendanceBoardState extends State<AttendanceBoard> {
         () {
           final rec = app.recordOn(e.id, _day);
           final shift = app.shiftOf(e);
-          return _Row(e, rec, rec?.status ?? AttendanceStatus.absent, _lateBy(rec, shift), shift);
+          // No punch on a holiday is the holiday, not an absence.
+          return _Row(e, rec, rec?.status ?? (holiday != null ? AttendanceStatus.holiday : AttendanceStatus.absent), _lateBy(rec, shift), shift);
         }(),
     ];
     final inDept = all.where((r) => _dept == 'All' || r.employee.department == _dept).toList();
@@ -194,7 +229,7 @@ class _AttendanceBoardState extends State<AttendanceBoard> {
         const Gap(8),
         Text(
           'Showing ${rows.length} of ${inDept.length} employees${_bucket != null ? ' · filtered by ${_bucketLabel(_bucket!, isToday)}' : ''}',
-          style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
         ),
         const Gap(10),
         if (rows.isEmpty)
@@ -278,14 +313,14 @@ class _DayBar extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const Icon(Icons.calendar_today_outlined, size: 16, color: AppColors.textSecondary),
+                Icon(Icons.calendar_today_outlined, size: 16, color: AppColors.textSecondary),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(Responsive.width(context) < 520 ? '${Fmt.weekday(day)}, ${Fmt.date(day)}' : Fmt.fullDate(day), overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                 ),
                 if (isToday) ...[
                   const SizedBox(width: 8),
-                  const StatusBadge(label: 'Today', color: AppColors.teal),
+                  StatusBadge(label: 'Today', color: AppColors.teal),
                 ],
               ]),
             ),
@@ -343,7 +378,7 @@ class _Summary extends StatelessWidget {
       ('Late', late, AppColors.warning),
       ('WFH', wfh, AppColors.info),
       ('On leave', leave, AppColors.purple),
-      (isToday ? 'Not checked in' : 'Absent', notIn, isToday ? const Color(0xFFD0D5DD) : AppColors.danger),
+      (isToday ? 'Not checked in' : 'Absent', notIn, isToday ? AppColors.muted : AppColors.danger),
     ];
 
     return AppCard(
@@ -357,7 +392,7 @@ class _Summary extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 3),
               child: Text(
                 offDay ? 'Non-working day · $inCount checked in' : 'Attendance · $inCount of $expected expected employees checked in',
-                style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
               ),
             ),
           ),
@@ -381,7 +416,7 @@ class _Summary extends StatelessWidget {
             Row(mainAxisSize: MainAxisSize.min, children: [
               Container(width: 9, height: 9, decoration: BoxDecoration(color: s.$3, borderRadius: BorderRadius.circular(3))),
               const SizedBox(width: 6),
-              Text('${s.$1} ${s.$2}', style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+              Text('${s.$1} ${s.$2}', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
             ]),
         ]),
       ]),
@@ -439,7 +474,7 @@ class _Tile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? color.withValues(alpha: 0.08) : Colors.white,
+      color: selected ? color.withValues(alpha: 0.08) : AppColors.card,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
@@ -490,7 +525,7 @@ class _MenuChip<T> extends StatelessWidget {
       itemBuilder: (_) => [for (final v in values) PopupMenuItem<T>(value: v, child: Text(labelOf(v)))],
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
+        decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, size: 17, color: AppColors.textSecondary),
           const SizedBox(width: 7),
@@ -499,7 +534,7 @@ class _MenuChip<T> extends StatelessWidget {
             child: Text(label, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
           ),
           const SizedBox(width: 4),
-          const Icon(Icons.expand_more, size: 18, color: AppColors.textSecondary),
+          Icon(Icons.expand_more, size: 18, color: AppColors.textSecondary),
         ]),
       ),
     );
@@ -518,7 +553,7 @@ class _StatusPill extends StatelessWidget {
 }
 
 class _TwoLine extends StatelessWidget {
-  const _TwoLine(this.top, this.bottom, {this.bottomColor = AppColors.textSecondary});
+  _TwoLine(this.top, this.bottom, {Color? bottomColor}) : bottomColor = bottomColor ?? AppColors.textSecondary;
   final String top;
   final String bottom;
   final Color bottomColor;
@@ -569,7 +604,7 @@ class _CheckInCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = row.record;
-    if (a?.checkIn == null) return const Text('--', style: TextStyle(color: AppColors.textSecondary));
+    if (a?.checkIn == null) return Text('--', style: TextStyle(color: AppColors.textSecondary));
     final late = row.lateBy;
     return _TwoLine(
       Fmt.time(a!.checkIn),
@@ -587,11 +622,11 @@ class _CheckOutCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = row.record;
-    if (a?.checkIn == null) return const Text('--', style: TextStyle(color: AppColors.textSecondary));
+    if (a?.checkIn == null) return Text('--', style: TextStyle(color: AppColors.textSecondary));
     if (a!.checkOut != null) return Text(Fmt.time(a.checkOut), style: const TextStyle(fontWeight: FontWeight.w600));
     return isToday
-        ? const StatusBadge(label: 'Working', color: AppColors.success, icon: Icons.circle)
-        : const StatusBadge(label: 'No check-out', color: AppColors.warning);
+        ? StatusBadge(label: 'Working', color: AppColors.success, icon: Icons.circle)
+        : StatusBadge(label: 'No check-out', color: AppColors.warning);
   }
 }
 
@@ -607,7 +642,7 @@ class _WorkedCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = row.record;
-    if (a?.checkIn == null) return const Text('--', style: TextStyle(color: AppColors.textSecondary));
+    if (a?.checkIn == null) return Text('--', style: TextStyle(color: AppColors.textSecondary));
     final worked = a!.worked;
     final pct = target.inMinutes == 0 ? 0.0 : (worked.inMinutes / target.inMinutes).clamp(0.0, 1.0);
     final color = pct >= 1 ? AppColors.success : AppColors.teal;
@@ -651,7 +686,7 @@ class _MobileRow extends StatelessWidget {
         ]),
         if (row.hasPunch) ...[
           const SizedBox(height: 12),
-          const Divider(height: 1, color: AppColors.border),
+          Divider(height: 1, color: AppColors.border),
           const SizedBox(height: 12),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(child: _labelled('Check-in', _CheckInCell(row: row))),
@@ -663,14 +698,14 @@ class _MobileRow extends StatelessWidget {
         ] else ...[
           const SizedBox(height: 8),
           Text('Shift ${row.shift.name} · ${Fmt.hm(row.shift.startHour, row.shift.startMinute)} - ${Fmt.hm(row.shift.endHour, row.shift.endMinute)}',
-              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
         ],
       ]),
     );
   }
 
   Widget _labelled(String label, Widget child) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+        Text(label, style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
         const SizedBox(height: 3),
         child,
       ]);

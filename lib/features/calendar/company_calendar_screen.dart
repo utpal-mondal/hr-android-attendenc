@@ -12,6 +12,15 @@ class _CompanyCalendarScreenState extends State<CompanyCalendarScreen> {
   DateTime _selected = dateOnly(DateTime.now());
 
   @override
+  void initState() {
+    super.initState();
+    // Pick up holidays added on the admin website since sign-in.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<AppController>().refreshHolidays();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     return PageScaffold(
       title: 'Company Calendar',
@@ -37,7 +46,7 @@ class _CompanyCalendarScreenState extends State<CompanyCalendarScreen> {
               ),
             ),
             const Gap(12),
-            Wrap(spacing: 14, runSpacing: 6, children: const [
+            Wrap(spacing: 14, runSpacing: 6, children: [
               _Legend('Holiday', AppColors.teal),
               _Legend('Meeting', AppColors.info),
               _Legend('Leave', AppColors.purple),
@@ -52,7 +61,7 @@ class _CompanyCalendarScreenState extends State<CompanyCalendarScreen> {
           children: [
             SectionHeader(title: Fmt.fullDate(_selected)),
             if (dayEntries.isEmpty)
-              AppCard(child: Text(_selected.weekday >= 6 ? 'Weekend' : 'Nothing scheduled for this day.', style: const TextStyle(color: AppColors.textSecondary)))
+              AppCard(child: Text(_selected.weekday >= 6 ? 'Weekend' : 'Nothing scheduled for this day.', style: TextStyle(color: AppColors.textSecondary)))
             else
               for (final e in dayEntries)
                 Padding(
@@ -65,7 +74,7 @@ class _CompanyCalendarScreenState extends State<CompanyCalendarScreen> {
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(e.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-                          if (e.subtitle.isNotEmpty) Text(e.subtitle, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                          if (e.subtitle.isNotEmpty) Text(e.subtitle, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                         ]),
                       ),
                       StatusBadge(label: e.type, color: e.color),
@@ -80,10 +89,10 @@ class _CompanyCalendarScreenState extends State<CompanyCalendarScreen> {
                 child: AppCard(
                   padding: const EdgeInsets.all(12),
                   child: Row(children: [
-                    const Icon(Icons.celebration_outlined, color: AppColors.teal, size: 20),
+                    Icon(Icons.celebration_outlined, color: AppColors.teal, size: 20),
                     const SizedBox(width: 10),
                     Expanded(child: Text(h.name, style: const TextStyle(fontWeight: FontWeight.w600))),
-                    Text('${Fmt.weekday(h.date)}, ${Fmt.dateShort(h.date)}', style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                    Text('${Fmt.weekday(h.date)}, ${Fmt.dateShort(h.date)}', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                   ]),
                 ),
               ),
@@ -104,6 +113,6 @@ class _Legend extends StatelessWidget {
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 9, height: 9, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         const SizedBox(width: 6),
-        Text(label, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+        Text(label, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
       ]);
 }

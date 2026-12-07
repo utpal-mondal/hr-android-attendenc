@@ -199,7 +199,7 @@ class _ReportsViewState extends State<ReportsView> {
       children: [
         SectionHeader(title: title),
         if (top.isEmpty)
-          const AppCard(child: Text('No data for this period.', style: TextStyle(color: AppColors.textSecondary)))
+          AppCard(child: Text('No data for this period.', style: TextStyle(color: AppColors.textSecondary)))
         else
           AppCard(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -208,7 +208,7 @@ class _ReportsViewState extends State<ReportsView> {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(children: [
-                    SizedBox(width: 22, child: Text('${i + 1}', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textSecondary))),
+                    SizedBox(width: 22, child: Text('${i + 1}', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.textSecondary))),
                     AvatarWidget(name: app.nameOf(top[i].key), size: 32),
                     const SizedBox(width: 10),
                     Expanded(child: Text(app.nameOf(top[i].key), style: const TextStyle(fontWeight: FontWeight.w600))),

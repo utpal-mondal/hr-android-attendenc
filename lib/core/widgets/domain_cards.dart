@@ -107,7 +107,7 @@ class EmployeeCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
-                Text(subtitleOverride ?? e.designation, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                Text(subtitleOverride ?? e.designation, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                 const SizedBox(height: 4),
                 Row(children: [
                   Flexible(child: IconText(Icons.business_outlined, '${e.department} - ${e.branch.split(' ').first}')),
@@ -124,8 +124,11 @@ class EmployeeCard extends StatelessWidget {
 }
 
 class LeaveCard extends StatelessWidget {
-  const LeaveCard({super.key, required this.request});
+  const LeaveCard({super.key, required this.request, this.action});
   final LeaveRequest request;
+
+  /// Optional button row under the card (e.g. HR's "Cancel leave").
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -142,38 +145,39 @@ class LeaveCard extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(color: AppColors.purple.withValues(alpha:0.10), borderRadius: BorderRadius.circular(10)),
-                child: const Icon(Icons.beach_access_outlined, color: AppColors.purple, size: 20),
+                child: Icon(Icons.beach_access_outlined, color: AppColors.purple, size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(l.type, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(l.type, style: TextStyle(fontWeight: FontWeight.w700)),
                     Text('$range  -  ${l.days % 1 == 0 ? l.days.toInt() : l.days} day(s)${l.halfDay ? ' (half day)' : ''}',
-                        style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                        style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                   ],
                 ),
               ),
               requestBadge(l.status),
             ],
           ),
-          const SizedBox(height: 10),
-          Text(l.reason, style: const TextStyle(fontSize: 13.5)),
-          const SizedBox(height: 8),
+          SizedBox(height: 10),
+          Text(l.reason, style: TextStyle(fontSize: 13.5)),
+          SizedBox(height: 8),
           Wrap(spacing: 14, children: [
             IconText(Icons.schedule, 'Applied ${Fmt.dateShort(l.appliedOn)}'),
-            if (l.hasAttachment) const IconText(Icons.attach_file, 'Attachment'),
+            if (l.hasAttachment) IconText(Icons.attach_file, 'Attachment'),
           ]),
           if (l.reviewerNote != null && l.status == RequestStatus.rejected) ...[
             const SizedBox(height: 8),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(10),
+              padding: EdgeInsets.all(10),
               decoration: BoxDecoration(color: AppColors.danger.withValues(alpha:0.06), borderRadius: BorderRadius.circular(8)),
-              child: Text('Manager note: ${l.reviewerNote}', style: const TextStyle(fontSize: 12.5, color: AppColors.danger)),
+              child: Text('Manager note: ${l.reviewerNote}', style: TextStyle(fontSize: 12.5, color: AppColors.danger)),
             ),
           ],
+          if (action != null) action!,
         ],
       ),
     );
@@ -193,7 +197,7 @@ class AnnouncementCard extends StatelessWidget {
     final color = categoryColor(a.category);
     return AppCard(
       onTap: onTap,
-      padding: const EdgeInsets.all(14),
+      padding: EdgeInsets.all(14),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -203,7 +207,7 @@ class AnnouncementCard extends StatelessWidget {
             decoration: BoxDecoration(color: color.withValues(alpha:0.10), borderRadius: BorderRadius.circular(12)),
             child: Icon(categoryIcon(a.category), color: color, size: 21),
           ),
-          const SizedBox(width: 12),
+          SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -214,18 +218,18 @@ class AnnouncementCard extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     StatusBadge(label: a.category, color: color),
-                    if (a.pinned) const IconText(Icons.push_pin_outlined, 'Pinned'),
-                    if (!a.published) const StatusBadge(label: 'Draft', color: AppColors.warning),
+                    if (a.pinned) IconText(Icons.push_pin_outlined, 'Pinned'),
+                    if (!a.published) StatusBadge(label: 'Draft', color: AppColors.warning),
                   ],
                 ),
                 const SizedBox(height: 6),
                 Text(a.title, maxLines: compact ? 2 : 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
                 if (!compact) ...[
                   const SizedBox(height: 4),
-                  Text(a.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                  Text(a.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
                 ],
                 const SizedBox(height: 6),
-                Text('${a.author}  -  ${Fmt.date(a.date)}  -  ${a.audience}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+                Text('${a.author}  -  ${Fmt.date(a.date)}  -  ${a.audience}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
               ],
             ),
           ),
@@ -260,7 +264,7 @@ class ApprovalCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(employeeName, style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text('${item.kind.label}  -  applied ${Fmt.dateShort(item.appliedOn)}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                    Text('${item.kind.label}  -  applied ${Fmt.dateShort(item.appliedOn)}', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                   ],
                 ),
               ),
@@ -271,7 +275,7 @@ class ApprovalCard extends StatelessWidget {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(10)),
+            decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(10)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -281,7 +285,7 @@ class ApprovalCard extends StatelessWidget {
                   Expanded(child: Text(item.title, style: const TextStyle(fontWeight: FontWeight.w600))),
                 ]),
                 const SizedBox(height: 4),
-                Text(item.detail, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                Text(item.detail, style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
                 const SizedBox(height: 6),
                 Text(item.reason, style: const TextStyle(fontSize: 13.5)),
               ],
@@ -337,12 +341,12 @@ class DocumentCard extends StatelessWidget {
               children: [
                 Text(d.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                 const SizedBox(height: 3),
-                Text('${d.category}  -  ${d.size}  -  ${Fmt.date(d.updated)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                Text('${d.category}  -  ${d.size}  -  ${Fmt.date(d.updated)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
               ],
             ),
           ),
           if (onDownload != null) IconButton(icon: const Icon(Icons.file_download_outlined), tooltip: 'Download', onPressed: onDownload),
-          if (onDelete != null) IconButton(icon: const Icon(Icons.delete_outline, color: AppColors.danger), tooltip: 'Delete', onPressed: onDelete),
+          if (onDelete != null) IconButton(icon: Icon(Icons.delete_outline, color: AppColors.danger), tooltip: 'Delete', onPressed: onDelete),
         ],
       ),
     );
@@ -380,7 +384,7 @@ class ExpenseCard extends StatelessWidget {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(color: AppColors.orange.withValues(alpha:0.10), borderRadius: BorderRadius.circular(12)),
-                child: const Icon(Icons.receipt_long_outlined, color: AppColors.orange, size: 21),
+                child: Icon(Icons.receipt_long_outlined, color: AppColors.orange, size: 21),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -389,7 +393,7 @@ class ExpenseCard extends StatelessWidget {
                   children: [
                     Text(e.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                     Text('${employeeName != null ? '$employeeName  -  ' : ''}${e.category}  -  ${Fmt.date(e.date)}',
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                   ],
                 ),
               ),

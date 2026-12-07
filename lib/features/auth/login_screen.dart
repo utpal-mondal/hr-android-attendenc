@@ -86,28 +86,23 @@ class _LoginScreenState extends State<LoginScreen> {
     final wide = Responsive.width(context) >= 900;
     final form = _buildForm(context);
     return Scaffold(
-      backgroundColor: wide ? Colors.white : AppColors.background,
+      backgroundColor: AppColors.background,
       body: wide
           ? Row(
               children: [
                 Expanded(
                   child: Container(
-                    color: AppColors.navy,
+                    decoration: BoxDecoration(color: AppColors.card, border: Border(right: BorderSide(color: AppColors.border))),
                     padding: const EdgeInsets.all(56),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 64,
-                          height: 64,
-                          decoration: BoxDecoration(color: AppColors.teal, borderRadius: BorderRadius.circular(18)),
-                          child: const Icon(Icons.apartment_rounded, color: Colors.white, size: 36),
-                        ),
+                        const AppLogo(size: 64, radius: 18),
                         const SizedBox(height: 28),
-                        const Text('Run your workplace\nfrom one place.', style: TextStyle(color: Colors.white, fontSize: 38, fontWeight: FontWeight.w800, height: 1.15)),
+                        Text('Run your workplace\nfrom one place.', style: TextStyle(color: AppColors.textPrimary, fontSize: 38, fontWeight: FontWeight.w800, height: 1.15)),
                         const SizedBox(height: 16),
-                        const Text('Attendance, leave, approvals and people operations for employees, managers and HR.', style: TextStyle(color: Colors.white70, fontSize: 16, height: 1.5)),
+                        Text('Attendance, leave, approvals and people operations for employees, managers and HR.', style: TextStyle(color: AppColors.textSecondary, fontSize: 16, height: 1.5)),
                       ],
                     ),
                   ),
@@ -127,20 +122,15 @@ class _LoginScreenState extends State<LoginScreen> {
           Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(color: AppColors.navy, borderRadius: BorderRadius.circular(12)),
-              child: const Icon(Icons.apartment_rounded, color: Colors.white),
-            ),
+            const AppLogo(size: 44, radius: 12),
             const SizedBox(width: 12),
-            const Text('OfficeHub', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+            const Text('HRM Matainja', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           ]),
           const SizedBox(height: 60),
         ],
         const Text('Welcome back', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
-        const Text('Sign in with your corporate email to continue.', style: TextStyle(color: AppColors.textSecondary)),
+        Text('Sign in with your corporate email to continue.', style: TextStyle(color: AppColors.textSecondary)),
         const SizedBox(height: 24),
         Form(
           key: _formKey,
@@ -196,7 +186,7 @@ class _LoginScreenState extends State<LoginScreen> {
           Text(
             'Demo accounts: ${UserRole.values.map((r) => r.demoEmail).join(', ')}\n'
             'Password: ${AuthController.demoPassword}',
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
           ),
         ],
         // const SizedBox(height: 28),

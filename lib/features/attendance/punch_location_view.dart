@@ -71,7 +71,7 @@ class AttendancePlaceLink extends StatelessWidget {
     final anyLocation = (a.checkInLocation?.isReal ?? false) || (a.checkOutLocation?.isReal ?? false);
     if (!anyLocation) {
       // Nothing to show on a map, so no link (e.g. punches before GPS capture).
-      return const Row(mainAxisSize: MainAxisSize.min, children: [
+      return Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(Icons.location_off_outlined, size: 15, color: AppColors.textSecondary),
         SizedBox(width: 5),
         Text('Not recorded', style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
@@ -115,7 +115,7 @@ Future<void> showPunchLocationsSheet(BuildContext context, Attendance a, {requir
         Text(employeeName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
         const SizedBox(height: 2),
         Row(children: [
-          Expanded(child: Text(Fmt.fullDate(a.date), style: const TextStyle(color: AppColors.textSecondary))),
+          Expanded(child: Text(Fmt.fullDate(a.date), style: TextStyle(color: AppColors.textSecondary))),
           attendanceBadge(a.status),
         ]),
         const SizedBox(height: 16),
@@ -124,7 +124,7 @@ Future<void> showPunchLocationsSheet(BuildContext context, Attendance a, {requir
         if (a.checkOut != null)
           PunchLocationTile(title: 'Check-out', time: a.checkOut, location: a.checkOutLocation, showDistance: !a.isWfh)
         else
-          const Text('Not checked out yet.', style: TextStyle(color: AppColors.textSecondary)),
+          Text('Not checked out yet.', style: TextStyle(color: AppColors.textSecondary)),
       ]),
     ),
   );
@@ -155,7 +155,7 @@ class PunchLocationTile extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         if (l == null || !l.isReal)
-          const Text('No location was recorded for this punch.', style: TextStyle(color: AppColors.textSecondary))
+          Text('No location was recorded for this punch.', style: TextStyle(color: AppColors.textSecondary))
         else ...[
           FutureBuilder<String?>(
             future: addressFor(l),

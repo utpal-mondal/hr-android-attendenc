@@ -1,4 +1,5 @@
 import 'package:office_management/core/common.dart';
+import '../settings/settings_screen.dart' show TextSizePicker;
 
 class AdminSettingsScreen extends StatefulWidget {
   const AdminSettingsScreen({super.key});
@@ -146,7 +147,7 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
                 padding: const EdgeInsets.only(bottom: 18),
                 child: AppCard(
                   child: Row(children: [
-                    const Icon(Icons.lock_outline, color: AppColors.warning),
+                    Icon(Icons.lock_outline, color: AppColors.warning),
                     const SizedBox(width: 10),
                     Expanded(child: Text(_loadError!, style: const TextStyle(fontWeight: FontWeight.w600))),
                     TextButton(onPressed: _load, child: const Text('Retry')),
@@ -165,13 +166,16 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
               const Gap(14),
               AppDropdown<int>(label: 'Default geofence radius', items: _radii, itemLabel: (m) => '$m metres', value: _radius, onChanged: (v) => setState(() => _radius = v ?? 100)),
               const Gap(6),
-              const Text('Used for branches without their own radius. Set each office location under Branches.',
+              Text('Used for branches without their own radius. Set each office location under Branches.',
                   style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
               _sw('Enforce geofence', 'Employees must be within the radius to check in or out', _geofence, (v) => setState(() => _geofence = v)),
             ]),
             _section('Leave policy', Icons.beach_access_outlined, [
+              Text('Default yearly allowance per leave type. Each employee\'s own leave and WFH days are set on their profile.',
+                  style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+              const Gap(10),
               Wrap(spacing: 10, runSpacing: 10, children: [
-                for (final q in AppController.leaveQuota.entries) StatusBadge(label: '${q.key}: ${q.value.toInt()} days', color: AppColors.purple),
+                for (final q in context.watch<AppController>().leaveQuota.entries) StatusBadge(label: '${q.key}: ${q.value.toInt()} days', color: AppColors.purple),
               ]),
               _sw('Carry forward earned leave', 'Unused earned leave rolls over to next year', _carryForward, (v) => setState(() => _carryForward = v)),
             ]),
@@ -181,17 +185,12 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
               _sw('Push alerts', 'Real-time approvals and anomalies', _pushAlerts, (v) => setState(() => _pushAlerts = v)),
             ]),
             _section('Appearance', Icons.text_fields, [
-              const Text('Text size', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-              const Gap(8),
-              SegmentedButton<double>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: 0.9, label: Text('Small')),
-                  ButtonSegment(value: 1.0, label: Text('Normal')),
-                  ButtonSegment(value: 1.15, label: Text('Large')),
-                ],
-                selected: {auth.textScale},
-                onSelectionChanged: (s) => auth.update(() => auth.textScale = s.first),
+              // Saved on this phone straight away (not part of "Save settings").
+              _sw('Dark mode', 'Dark colours for this app on this phone', auth.darkMode, (v) => auth.update(() => auth.darkMode = v)),
+              const Divider(),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: TextSizePicker(auth: auth),
               ),
             ]),
             Row(children: [
